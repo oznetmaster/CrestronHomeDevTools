@@ -30,6 +30,7 @@ The [source-built driver-update desktop app](https://github.com/oznetmaster/Cres
 - [Installed-driver readiness before testing](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/DriverReadiness.md) (requires 1.20.0)
 - [Managed-child validation lifecycle](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/ManagedChildValidation.md)
 - [Moving drivers between rooms](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/RoomMoves.md)
+- [Creating rooms and commissioning native Ethernet devices](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/NativeProvisioning.md)
 - [Associating Android tiles with installed drivers](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/DriverUiBinding.md)
 - [Mac and iPhone UI testing: scope and integration status](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/AppleUiTesting.md)
 - [Deployment and tests](#deployment-and-tests)

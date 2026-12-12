@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace CrestronHomeDevTools;
 
-public sealed class ConfigurationClient : IAsyncDisposable
+public sealed partial class ConfigurationClient : IAsyncDisposable
 	{
 	private const int DriverControllerId = -6;
 	private const string DriverCommandPrefix = "cp.platformDriverController:";

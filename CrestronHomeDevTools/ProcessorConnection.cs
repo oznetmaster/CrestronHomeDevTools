@@ -104,6 +104,11 @@ public sealed class ProcessorConnection : IConfigurationConnection, ICloudBackup
 	public Task<T?> GetAsync<T> (string relativePath, CancellationToken cancellationToken = default)
 		 => SendAsync<T> (HttpMethod.Get, relativePath, null, cancellationToken);
 
+	/// <inheritdoc />
+	public Task<ProcessorLocation?> PostRoomAsync (string name, CancellationToken cancellationToken = default)
+		=> SendAsync<ProcessorLocation> (HttpMethod.Post, "v2/locations",
+			new { Name = name, Category = "Room", HiddenFromEndUserUIs = false, VoiceControlEnabled = true }, cancellationToken);
+
 	public Task<T?> ExecuteAsync<T> (int deviceId, string commandName, object? parameters = null, CancellationToken cancellationToken = default)
 		=> ExecuteResourceCommandAsync<T> ($"v2/Devices/{deviceId}", commandName, parameters, cancellationToken);
 

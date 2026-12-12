@@ -192,6 +192,12 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
                                        Does not install, update, reload or attest loaded memory.
               devices                  List installed devices, their IDs, names and room IDs.
               locations                List configured rooms and their IDs.
+              room-create --name NAME
+                                       Create or verify a Home room.
+              ethernet-discover --address IPV4
+                                       Find a native Ethernet device through the Home gateway.
+              ethernet-commission --address IPV4 --model MODEL --name NAME --room ID
+                    [--device-user USER] Add a native Ethernet device. If specified, prompt for its password.
               driver-configuration --device ID
                                        Show current settings; honour driver-defined masking.
               managed-children --device ID [--include-values true]
@@ -364,6 +370,9 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				"driver-configuration" => ["device"],
 				"driver-readiness" => ["device", "model", "version"],
 				"devices" or "locations" or "processor-capabilities" or "stored-packages" => [],
+				"room-create" => ["name"],
+				"ethernet-discover" => ["address"],
+				"ethernet-commission" => ["address", "model", "name", "room", "device-user"],
 				"refresh" => ["receipt"],
 				"managed-children" or "device-settings" => ["device", "include-values"],
 				"monitor-managed-children" => ["parents", "duration", "buffer", "include-values"],
@@ -404,6 +413,30 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 		var preauthorizedReboot = command == "reboot" && RebootConfirmation.ValidateCliAuthorization (
 			 options.GetValueOrDefault ("processor"), options.GetValueOrDefault ("confirm-reboot"), interactive && !Console.IsInputRedirected);
 		string Required (string key) => options.TryGetValue (key, out var value) && !string.IsNullOrWhiteSpace (value) ? value : throw new ArgumentException ($"Missing --{key}.");
+		IPAddress? ethernetAddress = null;
+		int ethernetRoom = 0;
+		NetworkCredential? ethernetCredential = null;
+		if (command is "ethernet-discover" or "ethernet-commission")
+			{
+			var addressText = Required ("address");
+			if (!IPAddress.TryParse (addressText, out ethernetAddress) || ethernetAddress.ToString () != addressText
+				|| ethernetAddress.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || ethernetAddress.GetAddressBytes ()[0] is 0 or >= 224)
+				throw new ArgumentException ("Provide a unicast IPv4 address in dotted decimal notation.");
+			}
+		if (command == "ethernet-commission")
+			{
+			if (!int.TryParse (Required ("room"), out ethernetRoom) || ethernetRoom <= 0)
+				throw new ArgumentException ("Room ID must be a positive integer.");
+			_ = Required ("model");
+			_ = Required ("name");
+			if (options.ContainsKey ("device-user"))
+				{
+				if (Console.IsInputRedirected) throw new ArgumentException ("Device credentials require an interactive console.");
+				Console.Error.Write ("Ethernet device password: ");
+				ethernetCredential = new NetworkCredential (Required ("device-user"), ProfileSetup.ReadPassword ());
+				}
+			}
+		if (command == "room-create") _ = Required ("name");
 		var inspection = InspectionCommandOptions.Read (command, options);
 		var timeout = TimeSpan.FromSeconds (command == "reboot" ? 600 : 120);
 		if (options.TryGetValue ("timeout", out var timeoutText))
@@ -585,7 +618,8 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				return 0;
 				}
 			}
-		if (command is "update-drivers" or "move" or "reboot" or "activate" or "remove" or "deploy" or "refresh" or "reload" or "update" or "configure-driver" or "commission-child" or "remove-created-child" or "compare-payload")
+		if (command is "update-drivers" or "move" or "reboot" or "activate" or "remove" or "deploy" or "refresh" or "reload" or "update" or "configure-driver" or "commission-child" or "remove-created-child" or "compare-payload"
+			or "room-create" or "ethernet-discover" or "ethernet-commission")
 			{
 			var leaseFingerprint = Setting ("CRESTRON_HOME_SSH_FINGERPRINT", settings.SshFingerprint)
 				?? throw new ArgumentException ("This operation requires a verified SSH fingerprint for the shared lease. Run configure first.");
@@ -705,6 +739,19 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 			case "locations":
 				result = await client.GetLocationsAsync (cancellation.Token);
 				break;
+			case "room-create":
+				mutationSubmitted = true;
+				result = await client.CreateRoomAsync (Required ("name"), timeout, cancellation.Token);
+				break;
+			case "ethernet-discover":
+				mutationSubmitted = true;
+				result = await client.DiscoverNativeEthernetDeviceAsync (ethernetAddress!, timeout, cancellation.Token);
+				break;
+			case "ethernet-commission":
+				mutationSubmitted = true;
+				result = await client.CommissionNativeEthernetDeviceAsync (ethernetAddress!, Required ("model"), Required ("name"),
+					ethernetRoom, timeout, ethernetCredential, cancellation.Token);
+				break;
 			case "move":
 				if (!int.TryParse (Required ("from-room"), out var fromRoom) || fromRoom <= 0
 					|| !int.TryParse (Required ("room"), out var toRoom) || toRoom <= 0)
@@ -820,6 +867,8 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 			}
 		mutationStopped = true;
 		Console.WriteLine (JsonSerializer.Serialize (result, command == "monitor-managed-children" ? null : jsonOptions));
+		if (command == "ethernet-discover" && result == null) return 1;
+		if (result is NativeEthernetCommissioningResult commissioning && commissioning.Status != "Success") return 1;
 		if (result is DriverReadinessReport readiness) return readiness.Ready ? 0 : 1;
 		if (result is ManagedDeviceResult { State: "ConfigurationRequired" })
 			return 3;

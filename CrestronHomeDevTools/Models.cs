@@ -90,6 +90,9 @@ public sealed record DriverUpdateEligibility
 
 public sealed record DeviceInfo
 	{
+	/// <summary>The identity assigned to this device by its parent gateway or platform.</summary>
+	public string? ManagedDeviceId { get; init; }
+
 	public int? ParentDeviceId
 		{
 		get; init;
@@ -135,6 +138,8 @@ public sealed class ProcessorApiException (string message, HttpStatusCode? statu
 
 public interface IConfigurationConnection : IAsyncDisposable
 	{
+	/// <summary>Creates a normal room using the Home Locations resource.</summary>
+	Task<ProcessorLocation?> PostRoomAsync (string name, CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection does not support room creation.");
 	Task<T?> ExecuteResourceCommandAsync<T> (string resourcePath, string commandName, object? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection does not support configuration-resource commands.");
 	Task<DriverSwapResult> WaitForDriverSwapAsync (string operationId, string driverId, TimeSpan timeout, CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection cannot confirm driver swap completion.");
 	Task WaitForDisconnectAsync (CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection cannot observe processor restarts.");
