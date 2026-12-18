@@ -1,11 +1,11 @@
-# CrestronHomeDevTools 1.31.0
+# CrestronHomeDevTools 1.32.0
 
-Adds room creation and native Crestron Ethernet commissioning to the .NET library and Windows console.
+Adds explicit driver rollback using the original package and the existing Home device.
 
-- `room-create` creates a named room or returns the existing room. It verifies the returned location ID against Home's room inventory.
-- `ethernet-discover` looks up a device at a specific IPv4 address through Home's built-in Ethernet gateway. If it needs a temporary search address, it removes that address on exit.
-- `ethernet-commission` checks the discovered model and assigns the device to an existing room. It reads back the installed device and stops if Crestron requires a transfer or a change to sharing with another controller.
+- Use `activate --allow-downgrade` for a single instance, `update --allow-downgrade` for a reviewed plan, or `update-drivers --drivers ID --allow-downgrade` for explicitly selected catalogue entries. Bulk `--all` remains upgrade-only.
+- The .NET library adds `allowDowngrade` overloads. Existing signatures remain available. Lower targets now require explicit permission even when submitting a reviewed plan directly.
+- The tool checks versions, swap eligibility, affected devices and restart requirements. Declining a downgrade before activation submission releases the processor lease.
 
-The request formats were checked against Configure Pro 4.12 and 4.13 Early Access. Automated tests cover request payloads, identity readback, duplicate room names, lost responses, search-address cleanup and refusal to take over a device. The CEN-IO-COM-102 on a live processor was outside this validation scope.
+**Back up settings and programming before rollback.** In a live downgrade and return upgrade, the original device and ten sequences survived both swaps. Home retained only the two settings shared by both versions. Reapplying the newer settings restored the full configuration. Check saved values and event assignments after each change.
 
-See the [provisioning guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/NativeProvisioning.md) for command examples and library APIs. Requires .NET 10. The configuration API remains unofficial and firmware-dependent.
+See the [rollback guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/UserGuide.md#return-one-instance-to-a-previous-version). Requires .NET 10. The configuration API remains unofficial and firmware-dependent.

@@ -134,6 +134,40 @@ public sealed class InstanceLifecycleTests
 		}
 
 	[Test]
+	public async Task ExplicitDowngradeMatchesDebugBuildAndRechecksScope ()
+		{
+		var target = Catalogue with { Version = "1.0.000.0008" };
+		var eligible = Eligible (17) with { InstalledDriverVersion = "1.0.0.10", AvailableDriverVersion = "1.0.0.8" };
+		var transport = new Fake (target, Inventory ("1.0.000.0010"), eligible, eligible, "operation", Device ("1.0.0.8"));
+		var result = await DriverInstanceLifecycle.EnsureAsync (new (transport), target.Id, "Example Tests", 12, 17, TimeSpan.FromSeconds (5), allowDowngrade: true);
+		Assert.That (result.Action, Is.EqualTo ("Downgraded"));
+		Assert.That (result.DeviceId, Is.EqualTo (17));
+		Assert.That (transport.Commands.Count (c => c.EndsWith (":getDevicesEligibleForDriverUpdate")), Is.EqualTo (2));
+		Assert.That (transport.Commands.Count (c => c.EndsWith (":beginSwapDriverForAllEligibleDevices")), Is.EqualTo (1));
+		}
+
+	[TestCase ("scope")]
+	[TestCase ("recheck")]
+	[TestCase ("reboot")]
+	[TestCase ("unsupported")]
+	[TestCase ("invalid")]
+	public async Task DowngradePermissionPreservesChecks (string scenario)
+		{
+		var eligible = Eligible (17) with { InstalledDriverVersion = "2.0" };
+		var first = scenario switch
+			{
+			"scope" => eligible with { EligibleDeviceIds = [17, 18] },
+			"reboot" => eligible with { IsSwapDriverRequiresReboot = true },
+			"unsupported" => eligible with { IsSupportsSwapDriver = false },
+			_ => eligible
+			};
+		var transport = new Fake (Catalogue, Inventory (scenario == "invalid" ? "bad" : "2.0"), first, eligible with { EligibleDeviceIds = [17, 18] });
+		await Assert.ThrowsAsync<InvalidOperationException> (async () => await DriverInstanceLifecycle.EnsureAsync (
+			new (transport), "catalogue", "Example Tests", 12, 17, TimeSpan.FromSeconds (5), allowDowngrade: true));
+		Assert.That (transport.Commands.Any (c => c.Contains ("beginSwap")), Is.False);
+		}
+
+	[Test]
 	public async System.Threading.Tasks.Task MissingExpectedIdCannotAdoptDifferentInstance ()
 		{
 		var transport = new Fake (Catalogue, Inventory ("1.1"));

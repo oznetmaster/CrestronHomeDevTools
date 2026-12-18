@@ -258,7 +258,8 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
                                        Report available updates, versions, rooms and restart requirements.
               update-drivers --plan updates.json --all true --journal NEW_DIRECTORY
                 [--drivers ID,ID instead of --all] [--confirm-reboot PROCESSOR]
-                                       Apply reviewed upgrades sequentially; existing credentials are reused.
+                                       Use --allow-downgrade only with explicit --drivers IDs.
+                                       Apply reviewed changes sequentially using existing credentials.
               plan-update --driver ID --output plan.json
                                        Save update versions and affected device IDs for review.
 
@@ -291,7 +292,8 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
                                        Does not replace any installed driver instance.
               refresh [--receipt true] Import uploaded packages; optionally include correlated receipt.
                                        This does not update installed driver instances.
-              update --plan plan.json  Apply the reviewed update to every eligible instance.
+              update --plan plan.json [--allow-downgrade]
+                                       Apply the reviewed version to every eligible instance.
                                        Refuses if versions or affected devices have changed.
               reload --device ID       Reload only the selected device's driver instance.
                                        Requires reload support and refuses a required reboot.
@@ -299,8 +301,9 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
                                        the complete reviewed parent/descendant IDs. Rechecks
                                        scope and reloads the children too; verify readiness.
 
-              activate --driver ID --name NAME --room ID [--device ID]
+              activate --driver ID --name NAME --room ID [--device ID] [--allow-downgrade]
                                        Install if absent, upgrade if older, or verify loaded.
+                                       Older target versions require --allow-downgrade.
                                        Waits for update readiness; refuses ambiguous targets.
               commission-child --input FILE --journal DIRECTORY
                                        Commission one managed child and enter its configuration.
@@ -402,13 +405,26 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				_ => throw new ArgumentException ("Unknown command. Run with --help.")
 				};
 		var options = new Dictionary<string, string> (StringComparer.Ordinal);
-		for (var index = 1; index < args.Length; index += 2)
+		bool allowDowngrade = false;
+		for (var index = 1; index < args.Length; index++)
 			{
+			if (args[index] == "--allow-downgrade")
+				{
+				if (command is not ("activate" or "update" or "update-drivers") || options.ContainsKey ("allow-downgrade"))
+					throw new ArgumentException ("Unexpected or duplicate --allow-downgrade.");
+				allowDowngrade = true;
+				if (index + 1 < args.Length && !args[index + 1].StartsWith ("--", StringComparison.Ordinal)
+					&& !bool.TryParse (args[++index], out allowDowngrade))
+					throw new ArgumentException ("Use --allow-downgrade alone or with true or false.");
+				options.Add ("allow-downgrade", allowDowngrade.ToString ());
+				continue;
+				}
 			if (!args[index].StartsWith ("--", StringComparison.Ordinal) || index + 1 == args.Length)
 				throw new ArgumentException ("Options must use --name value pairs.");
 			var key = args[index][2..];
 			if (!allowed.Concat (["settings", "timeout", "profile", "processor", "credentials"]).Contains (key) || !options.TryAdd (key, args[index + 1]))
 				throw new ArgumentException ("Unknown or duplicate option. Run with --help.");
+			index++;
 			}
 		var preauthorizedReboot = command == "reboot" && RebootConfirmation.ValidateCliAuthorization (
 			 options.GetValueOrDefault ("processor"), options.GetValueOrDefault ("confirm-reboot"), interactive && !Console.IsInputRedirected);
@@ -551,14 +567,18 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 			updateReport = DriverUpdateManager.ReadReport (Required ("plan"));
 			if (options.TryGetValue ("all", out var allText) && allText != "true") throw new ArgumentException ("--all must be true.");
 			selectedUpdates = DriverUpdateManager.SelectUpdates (updateReport, options.ContainsKey ("all"),
-				options.TryGetValue ("drivers", out var chosen) ? chosen.Split (',', StringSplitOptions.TrimEntries) : [], options.ContainsKey ("confirm-reboot"));
+				options.TryGetValue ("drivers", out var chosen) ? chosen.Split (',', StringSplitOptions.TrimEntries) : [], options.ContainsKey ("confirm-reboot"), allowDowngrade);
 			updateJournal = Required ("journal");
 			if (Directory.Exists (updateJournal) || File.Exists (updateJournal)) throw new ArgumentException ("Choose a new update journal directory; never replay an earlier batch.");
 			}
 		DriverUpdatePlan? plan = null;
 		if (command == "update")
+			{
 			plan = JsonSerializer.Deserialize<DriverUpdatePlan> (await File.ReadAllTextAsync (Required ("plan"), cancellation.Token), jsonOptions)
 				 ?? throw new ArgumentException ("The plan file was empty.");
+			if (plan.Eligibility == null) throw new ArgumentException ("The plan has no eligibility data.");
+			DriverVersions.CheckDirection (plan.Eligibility.InstalledDriverVersion, plan.Eligibility.AvailableDriverVersion, allowDowngrade);
+			}
 		var output = command == "plan-update" ? Required ("output")
 			: command == "driver-updates" && options.ContainsKey ("output") ? Required ("output") : null;
 		if (output != null && File.Exists (output))
@@ -732,9 +752,9 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 						throw new ArgumentException ("Device ID must be a positive integer.");
 					existingId = existingValue;
 					}
-				Console.Error.WriteLine ("Installing, updating or verifying the configured driver instance; waiting for its requested version to load.");
-				mutationSubmitted = true;
-				result = await DriverInstanceLifecycle.EnsureAsync (client, driverId!, Required ("name"), roomId, existingId, timeout, cancellation.Token);
+				Console.Error.WriteLine (allowDowngrade ? "Activating the requested driver version with explicit downgrade permission." : "Installing, updating or verifying the configured driver instance.");
+				result = await DriverInstanceLifecycle.EnsureCoreAsync (client, driverId!, Required ("name"), roomId, existingId, timeout,
+					allowDowngrade, cancellation.Token, null, () => mutationSubmitted = true);
 				break;
 			case "locations":
 				result = await client.GetLocationsAsync (cancellation.Token);
@@ -801,7 +821,7 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				Console.Error.WriteLine ($"Applying {selectedUpdates.Length} reviewed driver updates sequentially. Journal: {updateJournal}");
 				mutationSubmitted = true;
 				var batch = await DriverUpdateManager.ApplyAsync (client, updateTarget!, updateReport!, selectedUpdates.Select (r => r.DriverId).ToArray (),
-					updateJournal!, timeout, updateReboot, cancellation.Token);
+					updateJournal!, timeout, allowDowngrade, updateReboot, cancellation.Token);
 				mutationStopped = batch.SafeToReleaseReservation;
 				Console.WriteLine (JsonSerializer.Serialize (batch, jsonOptions));
 				if (batch.State != "Completed") Console.Error.WriteLine ("Update batch stopped. Inspect its journal; no operation was automatically retried.");
@@ -841,7 +861,7 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				break;
 			case "update":
 				mutationSubmitted = true;
-				operationId = await client.BeginDriverUpdateAsync (plan!, cancellation.Token);
+				operationId = await client.BeginDriverUpdateAsync (plan!, allowDowngrade, cancellation.Token);
 				result = null;
 				break;
 			default:

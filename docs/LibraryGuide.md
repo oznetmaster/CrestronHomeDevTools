@@ -54,7 +54,9 @@ var ready = await DriverInstanceLifecycle.EnsureAsync(
 
 `Inspect(packagePath)` reads bounded package metadata without extracting files or executing driver code. Deployment retains the input while hashing/transferring it, verifies the SSH host key, stages a uniquely named temporary file, requests import and confirms the expected catalogue entry. Its result includes package identity, hash, catalogue ID and refresh status.
 
-`EnsureAsync` requires an unambiguous name/model/room match and, when supplied, the expected installed device ID. It installs a missing target, updates an older version only when scope is exactly that instance and its reboot policy permits the operation, or confirms an already-current version. It waits for Loaded state. The caller must still perform application-level verification; Loaded does not establish that live devices work.
+`EnsureAsync` requires an unambiguous name/model/room match and, when supplied, the expected installed device ID. It installs a missing target, changes the version only when scope is exactly that instance and its reboot policy permits the operation, or confirms an already-current version. It waits for Loaded state. Verify configuration, bindings and live operation separately.
+
+Pass `allowDowngrade: true` to the new overload of `EnsureAsync` or `EnsureInRoomAsync` for a lower target version. A successful rollback returns `Action = "Downgraded"`. Existing signatures remain available with downgrades disabled. For a reviewed plan use the corresponding overload of `BeginDriverUpdateAsync`. This permission never authorizes a reboot. Review [configuration recovery](UserGuide.md#return-one-instance-to-a-previous-version) before changing versions.
 
 ## Review a multi-instance update
 

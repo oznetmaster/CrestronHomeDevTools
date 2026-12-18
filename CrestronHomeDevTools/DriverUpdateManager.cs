@@ -98,8 +98,12 @@ public static class DriverUpdateManager
         }
 
     public static AvailableDriverUpdate[] SelectUpdates (DriverUpdateReport report, bool all, string[] driverIds, bool allowReboot)
+        => SelectUpdates (report, all, driverIds, allowReboot, false);
+
+    public static AvailableDriverUpdate[] SelectUpdates (DriverUpdateReport report, bool all, string[] driverIds, bool allowReboot, bool allowDowngrade)
         {
         ValidateReport (report);
+        if (all && allowDowngrade) throw new ArgumentException ("Use explicit --drivers IDs with --allow-downgrade. Bulk --all selection only upgrades.");
         if (all == (driverIds.Length != 0) || driverIds.Any (string.IsNullOrWhiteSpace) || driverIds.Distinct (StringComparer.Ordinal).Count () != driverIds.Length)
             throw new ArgumentException ("Choose --all true or unique --drivers catalogue IDs, not both.");
         var selected = all ? report.Drivers.Where (r => r.Status == "UpdateAvailable" || allowReboot && r.Status == "RebootRequired").ToArray ()
@@ -107,29 +111,35 @@ public static class DriverUpdateManager
                 ?? throw new ArgumentException ("Selected driver is absent from the reviewed report.")).ToArray ();
         foreach (var row in selected)
             {
-            var (status, _) = Classify (new DriverInfo { Id = row.DriverId, Model = row.Model, Version = row.CatalogueVersion }, row.Eligibility, row.Devices);
-            if (!Actionable (row) || status != row.Status || status == "RebootRequired" && !allowReboot)
-                throw new ArgumentException ("Selected driver is not a confirmed eligible upgrade under the requested reboot policy.");
+            var (status, _) = Classify (new DriverInfo { Id = row.DriverId, Model = row.Model, Version = row.CatalogueVersion }, row.Eligibility, row.Devices, allowDowngrade);
+            bool requested = Actionable (row) || allowDowngrade && row.Status == "InstalledNewer";
+            if (!requested || status != row.Status || row.Eligibility?.IsSwapDriverRequiresReboot == true && !allowReboot)
+                throw new ArgumentException ("Selected driver is ineligible under the requested version or reboot policy.");
             }
         if (selected.SelectMany (r => r.Devices).GroupBy (d => d.Id).Any (g => g.Count () > 1))
             throw new ArgumentException ("Selected driver updates overlap.");
         return selected;
         }
 
-    public static async Task<DriverUpdateBatchResult> ApplyAsync (ConfigurationClient client, DriverUpdateTarget target,
+    public static Task<DriverUpdateBatchResult> ApplyAsync (ConfigurationClient client, DriverUpdateTarget target,
         DriverUpdateReport report, string[] selectedDriverIds, string journalDirectory, TimeSpan timeout,
+        DriverRebootHandler? reboot = null, CancellationToken cancellationToken = default, IProgress<DriverUpdateProgress>? progress = null)
+        => ApplyAsync (client, target, report, selectedDriverIds, journalDirectory, timeout, false, reboot, cancellationToken, progress);
+
+    public static async Task<DriverUpdateBatchResult> ApplyAsync (ConfigurationClient client, DriverUpdateTarget target,
+        DriverUpdateReport report, string[] selectedDriverIds, string journalDirectory, TimeSpan timeout, bool allowDowngrade,
         DriverRebootHandler? reboot = null, CancellationToken cancellationToken = default, IProgress<DriverUpdateProgress>? progress = null)
         {
         ValidateTarget (target);
         ValidateReport (report);
         if (report.Target != target) throw new ArgumentException ("Update report belongs to a different processor connection or certificate.");
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromHours (1)) throw new ArgumentOutOfRangeException (nameof (timeout));
-        var selected = SelectUpdates (report, false, selectedDriverIds, reboot != null);
+        var selected = SelectUpdates (report, false, selectedDriverIds, reboot != null, allowDowngrade);
         if (selected.Length == 0) throw new ArgumentException ("No driver updates were selected.");
         Directory.CreateDirectory (journalDirectory);
         var intentPath = Path.Combine (journalDirectory, "intent.json");
         // One durable intent per directory. An interrupted or completed directory is never reused.
-        await SaveNewAsync (intentPath, new { Report = report, SelectedDriverIds = selectedDriverIds, CreatedUtc = DateTimeOffset.UtcNow }, cancellationToken).ConfigureAwait (false);
+        await SaveNewAsync (intentPath, new { Report = report, SelectedDriverIds = selectedDriverIds, AllowDowngrade = allowDowngrade, CreatedUtc = DateTimeOffset.UtcNow }, cancellationToken).ConfigureAwait (false);
         var steps = new List<DriverUpdateStep> ();
         bool uncertain = false;
         string phase = "selection-preflight";
@@ -147,7 +157,7 @@ public static class DriverUpdateManager
                 phase = "driver-preflight";
                 cancellationToken.ThrowIfCancellationRequested ();
                 await RecheckAsync (active, row, cancellationToken).ConfigureAwait (false);
-                var request = row.Status == "RebootRequired" ? new DriverRebootRequest ("Update", null,
+                var request = row.Eligibility!.IsSwapDriverRequiresReboot == true ? new DriverRebootRequest ("Update", null,
                     row.Model!, row.Eligibility!.AvailableDriverVersion!, DriverRebootMode.ExplicitAfterOperation) : null;
                 if (request != null) await reboot!.BeforeSubmitAsync (request, cancellationToken).ConfigureAwait (false);
                 int index = steps.Count;
@@ -156,7 +166,7 @@ public static class DriverUpdateManager
                 uncertain = true;
                 steps.Add (new (row.DriverId, "Unconfirmed", null, "Update submission may have reached the processor; inspect before retrying."));
                 progress?.Report (new (row.DriverId, "Updating", "Submitting the reviewed update and waiting for completion."));
-                var operation = await active.BeginDriverUpdateAsync (new (row.DriverId, row.Eligibility!), cancellationToken, reboot != null).ConfigureAwait (false);
+                var operation = await active.BeginDriverUpdateAsync (new (row.DriverId, row.Eligibility!), allowDowngrade, cancellationToken, reboot != null).ConfigureAwait (false);
                 steps[index] = steps[index] with { OperationId = operation };
                 await SaveNewAsync (Path.Combine (journalDirectory, $"{index:D3}-submitted.json"), steps[index], CancellationToken.None).ConfigureAwait (false);
                 phase = "update-completion";
@@ -229,7 +239,7 @@ public static class DriverUpdateManager
             }
         }
 
-    private static (string, string) Classify (DriverInfo driver, DriverUpdateEligibility? eligibility, DriverUpdateDevice[] devices)
+    private static (string, string) Classify (DriverInfo driver, DriverUpdateEligibility? eligibility, DriverUpdateDevice[] devices, bool allowDowngrade = false)
         {
         if (eligibility == null)
             {
@@ -240,15 +250,16 @@ public static class DriverUpdateManager
         if (!Version.TryParse (eligibility.InstalledDriverVersion, out var installed) || !Version.TryParse (eligibility.AvailableDriverVersion, out var available))
             return ("Unknown", "Both installed and available versions are required.");
         if (available == installed) return ("Current", "The processor reports the same installed and available version.");
-        if (available < installed) return ("InstalledNewer", "Installed version is newer; no downgrade will be offered.");
+        if (available < installed && !allowDowngrade) return ("InstalledNewer", "Installed version is newer. Automatic selection skips this driver.");
         var ids = eligibility.EligibleDeviceIds;
         if (ids is not { Length: > 0 } || ids.Any (id => id <= 0) || ids.Distinct ().Count () != ids.Length
             || devices.Length != ids.Length || !devices.Select (d => d.Id).Order ().SequenceEqual (ids.Order ()) || devices.Any (d => d.Model != driver.Model || !DriverVersions.Equal (d.Version, eligibility.InstalledDriverVersion))
             || !DriverVersions.Equal (driver.Version, eligibility.AvailableDriverVersion))
             return ("Unknown", "Catalogue version or affected installed instances could not be confirmed.");
-        if (eligibility.IsSupportsSwapDriver == false) return ("Unsupported", "Newer version reported, but in-place update is unsupported.");
+        if (eligibility.IsSupportsSwapDriver == false) return ("Unsupported", "In-place update is unsupported.");
         if (eligibility.IsSupportsSwapDriver != true || eligibility.IsSwapDriverRequiresReboot == null)
             return ("Unknown", "Update or restart support is unconfirmed.");
+        if (available < installed) return ("InstalledNewer", "Explicitly selected downgrade.");
         return eligibility.IsSwapDriverRequiresReboot.Value
             ? ("RebootRequired", "Newer version available; explicit processor restart authorization is required.")
             : ("UpdateAvailable", "Newer version available without a processor reboot.");

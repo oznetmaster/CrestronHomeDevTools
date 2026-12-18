@@ -14,6 +14,27 @@ public sealed class DriverUpdateManagerTests
     [TearDown] public void Cleanup () { if (Directory.Exists (_root)) Directory.Delete (_root, true); }
 
     [Test]
+    public async Task DowngradeRequiresReviewedIdsAndSeparateRestartPermission ()
+        {
+        var wire = new Wire ();
+        wire.Catalogue["driver-a"] = wire.Catalogue["driver-a"] with { Version = "0.9.0.0" };
+        wire.Eligibility["driver-a"] = wire.Eligibility["driver-a"]! with { AvailableDriverVersion = "0.9.0.0" };
+        var report = await Inspect (wire);
+        Assert.That (DriverUpdateManager.SelectUpdates (report, true, [], true), Is.Empty);
+        Assert.Throws<ArgumentException> (() => DriverUpdateManager.SelectUpdates (report, true, [], true, true));
+        Assert.Throws<ArgumentException> (() => DriverUpdateManager.SelectUpdates (report, false, ["driver-a"], true));
+        var row = report.Drivers.Single ();
+        var reboot = report with { Drivers = [row with { Eligibility = row.Eligibility! with { IsSwapDriverRequiresReboot = true } }] };
+        Assert.Throws<ArgumentException> (() => DriverUpdateManager.SelectUpdates (reboot, false, ["driver-a"], false, true));
+        Assert.That (DriverUpdateManager.SelectUpdates (reboot, false, ["driver-a"], true, true).Length, Is.EqualTo (1));
+        var forged = report with { Drivers = [row with { Eligibility = row.Eligibility! with { EligibleDeviceIds = [10, 11] } }] };
+        Assert.Throws<ArgumentException> (() => DriverUpdateManager.SelectUpdates (forged, false, ["driver-a"], false, true));
+        var result = await DriverUpdateManager.ApplyAsync (new (wire), Target, report, ["driver-a"], _root, TimeSpan.FromSeconds (5), allowDowngrade: true);
+        Assert.That (result.State, Is.EqualTo ("Completed"));
+        Assert.That (wire.Submitted, Is.EqualTo (new[] { "driver-a" }));
+        }
+
+    [Test]
     public async Task InspectionUsesEligibilityAndDoesNotMutateOrExposePrivateFields ()
         {
         var wire = new Wire ();

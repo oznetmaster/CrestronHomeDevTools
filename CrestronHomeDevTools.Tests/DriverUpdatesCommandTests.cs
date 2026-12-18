@@ -14,7 +14,19 @@ public sealed class DriverUpdatesCommandTests
         var result = await Run (["--help"]);
         Assert.That (result.Exit, Is.Zero);
         Assert.That (result.Output, Does.Contain ("driver-updates [--output updates.json]"));
+        Assert.That (result.Output, Does.Contain ("--allow-downgrade"));
         Assert.That (result.Output, Does.Contain ("update-drivers --plan updates.json --all true --journal NEW_DIRECTORY"));
+        }
+
+    [Test]
+    public async Task ActivationAcceptsBareFlagAndRejectsDuplicateOrInvalidValues ()
+        {
+        string[] args = ["activate", "--driver", "test", "--room", "12", "--name", "Example", "--settings", "nonexistent-private-settings.json"];
+        foreach (string[] flag in new string[][] { ["--allow-downgrade"], ["--allow-downgrade", "true"], ["--allow-downgrade", "false"] })
+            Assert.That ((await Run (args.Concat (flag))).Exit, Is.EqualTo (1));
+        Assert.That ((await Run (args.Concat (["--allow-downgrade", "--allow-downgrade"]))).Exit, Is.EqualTo (2));
+        Assert.That ((await Run (args.Concat (["--allow-downgrade", "maybe"]))).Exit, Is.EqualTo (2));
+        Assert.That ((await Run (["devices", "--allow-downgrade"])).Exit, Is.EqualTo (2));
         }
 
     [Test]

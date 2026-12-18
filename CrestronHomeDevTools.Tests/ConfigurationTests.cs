@@ -25,6 +25,18 @@ public sealed class ConfigurationTests
 		};
 
 	[Test]
+	public async Task LowerPlanRequiresOptInBeforeAnySubmission ()
+		{
+		var older = Eligible (17) with { AvailableDriverVersion = "0.9" };
+		var connection = new FakeConnection (older, "operation-1");
+		await using var client = new ConfigurationClient (connection);
+		var plan = new DriverUpdatePlan ("driver-1", older);
+		await Assert.ThrowsAsync<InvalidOperationException> (async () => await client.BeginDriverUpdateAsync (plan));
+		Assert.That (connection.Calls, Is.Empty);
+		Assert.That (await client.BeginDriverUpdateAsync (plan, allowDowngrade: true), Is.EqualTo ("operation-1"));
+		}
+
+	[Test]
 	public async Task Update_RechecksAndAppliesOnlyReviewedDriver ()
 		{
 		var connection = new FakeConnection (Eligible (17, 18), "operation-1");

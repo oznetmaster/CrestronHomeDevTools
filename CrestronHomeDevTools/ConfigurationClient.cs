@@ -173,10 +173,14 @@ public sealed partial class ConfigurationClient : IAsyncDisposable
 			  ?? throw new ProcessorApiException ("The processor did not provide update eligibility for this driver."));
 
 	// Recheck immediately before submission: an old plan must not silently gain extra targets.
-	public async Task<string> BeginDriverUpdateAsync (DriverUpdatePlan plan, CancellationToken cancellationToken = default, bool allowProcessorReboot = false)
+	public Task<string> BeginDriverUpdateAsync (DriverUpdatePlan plan, CancellationToken cancellationToken = default, bool allowProcessorReboot = false)
+		=> BeginDriverUpdateAsync (plan, false, cancellationToken, allowProcessorReboot);
+
+	public async Task<string> BeginDriverUpdateAsync (DriverUpdatePlan plan, bool allowDowngrade, CancellationToken cancellationToken = default, bool allowProcessorReboot = false)
 		{
 		ArgumentNullException.ThrowIfNull (plan);
 		ValidateUpdate (plan.Eligibility, allowProcessorReboot);
+		DriverVersions.CheckDirection (plan.Eligibility.InstalledDriverVersion, plan.Eligibility.AvailableDriverVersion, allowDowngrade);
 		var current = await PlanDriverUpdateAsync (plan.DriverId, cancellationToken).ConfigureAwait (false);
 		ValidateUpdate (current.Eligibility, allowProcessorReboot);
 		if (current.Eligibility.IsSwapDriverRequiresReboot != plan.Eligibility.IsSwapDriverRequiresReboot

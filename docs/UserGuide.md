@@ -57,8 +57,8 @@ CLI commands do not prompt for missing trust or silently accept a new key. Suppl
 | `eligibility --driver ID` | Inspect versions, eligible installed instances and reboot/swap support. |
 | `plan-update --driver ID --output FILE` | Save the proposed update scope for review. No processor change. |
 | `deploy --package FILE` | Upload/import a package and confirm catalogue availability. No instance update. |
-| `activate --driver ID --name NAME --room ID [--device ID]` | Install if absent, upgrade if older, or verify a matching current instance. |
-| `update --plan FILE` | Recheck and apply the reviewed update to all eligible instances in the plan. |
+| `activate --driver ID --name NAME --room ID [--device ID] [--allow-downgrade]` | Install, change the version of one matching instance, or verify a current instance. |
+| `update --plan FILE [--allow-downgrade]` | Recheck and apply the reviewed version to all eligible instances in the plan. |
 | `refresh` | Refresh the catalogue from staged import files. |
 | `reload-scope --device ID` | Inspect the affected device scope for a reload. |
 | `reboot [--processor TARGET --confirm-reboot TARGET]` | Reboot the whole processor with interactive or explicit target-matched unattended authorization. |
@@ -80,7 +80,19 @@ activate --driver CATALOGUE_ID --name "Example Driver" --room ROOM_ID --profile 
 
 Replace placeholders with reviewed inventory values. `deploy` inspects the root manifest and assembly, calculates the package SHA-256, uploads a temporary file by SFTP, renames it into `/user/ThirdPartyDrivers/Import`, requests import and waits for the expected catalogue identity/version. It refuses an existing staged filename instead of overwriting it.
 
-Catalogue import is asynchronous. `activate` waits for the required catalogue/eligibility/Loaded state; an upload completing is not proof an installed instance has changed. Instance names are limited to 32 characters. With `--device`, the model/name/room must still identify the intended instance. Without it, ambiguous matches are rejected. Automatic activation refuses a downgrade or an update affecting other instances. Missing targets can be installed initially or after a prior removal.
+Catalogue import is asynchronous. `activate` waits for catalogue availability, eligibility and Loaded state. An upload alone does not change an installed instance. Instance names are limited to 32 characters. With `--device`, the model, name and room must still identify the intended instance. Without it, ambiguous matches are rejected. Activation refuses an update affecting other instances.
+
+### Return one instance to a previous version
+
+Back up the configuration and record the event programming before swapping. Save any masked credentials separately. Older drivers can omit settings or events. Even after upgrading again, Home may retain only the settings shared by both versions. Compare the saved values and sequences and restore missing items before resuming operation.
+
+Deploy the original package, confirm its version and review `eligibility --driver CATALOGUE_ID`. Use the older package's catalogue ID and the existing Home device ID.
+
+```powershell
+CrestronHomeDevTools.Console.exe activate --profile development --driver CATALOGUE_ID --name "Example Driver" --room 12 --device 17 --allow-downgrade
+```
+
+This permission applies to one invocation. Home must support the swap. To return, deploy the newer package and activate its catalogue ID on the same device without the flag.
 
 In 1.16.2, an unconfirmed preparation or commissioning reply is retained beside the private lease receipt as `<owner>.failure.json`. The CLI prints that file's location, not its contents. Inspect its `Command` and `Response` together with fresh processor inventory before deciding how to recover. The response can contain private data and belongs outside source control and public CI artifacts. Recording it does not classify the operation as stopped, release the reservation or retry the request. If the diagnostic file cannot be written, the original failure and retained reservation still apply.
 

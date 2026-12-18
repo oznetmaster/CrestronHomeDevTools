@@ -11,19 +11,32 @@ public sealed record DriverInstanceReady (int DeviceId, string Model, string Ver
 public static class DriverInstanceLifecycle
 	{
 	/// <summary>Resolve the named room on this processor before any installation or update.</summary>
-	public static async Task<DriverInstanceReady> EnsureInRoomAsync (ConfigurationClient client, string driverId, string instanceName,
+	public static Task<DriverInstanceReady> EnsureInRoomAsync (ConfigurationClient client, string driverId, string instanceName,
 		string roomName, int? expectedDeviceId, TimeSpan timeout, CancellationToken cancellationToken = default, DriverRebootHandler? reboot = null)
+		=> EnsureInRoomAsync (client, driverId, instanceName, roomName, expectedDeviceId, timeout, false, cancellationToken, reboot);
+
+	public static async Task<DriverInstanceReady> EnsureInRoomAsync (ConfigurationClient client, string driverId, string instanceName,
+		string roomName, int? expectedDeviceId, TimeSpan timeout, bool allowDowngrade, CancellationToken cancellationToken = default, DriverRebootHandler? reboot = null)
 		{
 		ArgumentNullException.ThrowIfNull (client);
 		if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException (nameof (timeout));
 		using var deadline = CancellationTokenSource.CreateLinkedTokenSource (cancellationToken);
 		deadline.CancelAfter (timeout);
 		var room = ProcessorTestRooms.Resolve (await client.GetLocationsAsync (deadline.Token).ConfigureAwait (false), roomName);
-		return await EnsureAsync (client, driverId, instanceName, room, expectedDeviceId, timeout, deadline.Token, reboot).ConfigureAwait (false);
+		return await EnsureAsync (client, driverId, instanceName, room, expectedDeviceId, timeout, allowDowngrade, deadline.Token, reboot).ConfigureAwait (false);
 		}
 
-	public static async Task<DriverInstanceReady> EnsureAsync (ConfigurationClient client, string driverId, string instanceName,
+	public static Task<DriverInstanceReady> EnsureAsync (ConfigurationClient client, string driverId, string instanceName,
 		 int locationId, int? expectedDeviceId, TimeSpan timeout, CancellationToken cancellationToken = default, DriverRebootHandler? reboot = null)
+		=> EnsureAsync (client, driverId, instanceName, locationId, expectedDeviceId, timeout, false, cancellationToken, reboot);
+
+	/// <summary>Allow a lower catalogue version only by explicit request. Identity, scope and reboot checks still apply.</summary>
+	public static Task<DriverInstanceReady> EnsureAsync (ConfigurationClient client, string driverId, string instanceName,
+		int locationId, int? expectedDeviceId, TimeSpan timeout, bool allowDowngrade, CancellationToken cancellationToken = default, DriverRebootHandler? reboot = null)
+		=> EnsureCoreAsync (client, driverId, instanceName, locationId, expectedDeviceId, timeout, allowDowngrade, cancellationToken, reboot, null);
+
+	internal static async Task<DriverInstanceReady> EnsureCoreAsync (ConfigurationClient client, string driverId, string instanceName,
+		int locationId, int? expectedDeviceId, TimeSpan timeout, bool allowDowngrade, CancellationToken cancellationToken, DriverRebootHandler? reboot, Action? beforeSubmission)
 		{
 		ArgumentNullException.ThrowIfNull (client);
 		ArgumentException.ThrowIfNullOrWhiteSpace (driverId);
@@ -57,6 +70,7 @@ public static class DriverInstanceLifecycle
 			var installReboot = reboot?.RebootAfterInstall == true ? new DriverRebootRequest ("Install", null, driver.Model, driver.Version, DriverRebootMode.ExplicitAfterOperation) : null;
 			if (installReboot != null)
 				await reboot!.BeforeSubmitAsync (installReboot, deadline.Token).ConfigureAwait (false);
+			beforeSubmission?.Invoke ();
 			var prepared = await client.ExecuteDeviceCommandAsync (-6, "cp.platformDriverController:prepareDriverForUse", new
 				{
 				driverId
@@ -97,8 +111,7 @@ public static class DriverInstanceLifecycle
 			var installed = version.GetString ();
 			if (!DriverVersions.Equal (installed, driver.Version))
 				{
-				if (!Version.TryParse (installed, out var oldVersion) || !Version.TryParse (driver.Version, out var newVersion) || oldVersion >= newVersion)
-					throw new InvalidOperationException ("The requested change is not a confirmed upgrade; an automatic downgrade is not allowed.");
+				bool downgrade = DriverVersions.CheckDirection (installed, driver.Version, allowDowngrade);
 				DriverUpdateEligibility? eligibility;
 				while (true)
 					{
@@ -117,7 +130,8 @@ public static class DriverInstanceLifecycle
 					 ? new DriverRebootRequest ("Update", deviceId, driver.Model, driver.Version, DriverRebootMode.ExplicitAfterOperation) : null;
 				if (updateReboot != null)
 					await reboot!.BeforeSubmitAsync (updateReboot, deadline.Token).ConfigureAwait (false);
-				var operationId = await client.BeginDriverUpdateAsync (new (driverId, eligibility), deadline.Token, updateReboot != null).ConfigureAwait (false);
+				beforeSubmission?.Invoke ();
+				var operationId = await client.BeginDriverUpdateAsync (new (driverId, eligibility), allowDowngrade, deadline.Token, updateReboot != null).ConfigureAwait (false);
 				if (updateReboot != null)
 					{
 					// V1 swap stages the update; the caller must request reboot after this exact completion event.
@@ -137,7 +151,7 @@ public static class DriverInstanceLifecycle
 					}
 				if (updateReboot != null)
 					client = await reboot!.RecoverAsync (updateReboot, client, deadline.Token).ConfigureAwait (false);
-				action = "Updated";
+				action = downgrade ? "Downgraded" : "Updated";
 				}
 			}
 		await client.WaitForDriverVersionAsync ([deviceId], driver.Version, timeout, deadline.Token).ConfigureAwait (false);

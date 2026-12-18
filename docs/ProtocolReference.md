@@ -365,7 +365,7 @@ Do not assume omitted values accept UI defaults. One tested step rejected an emp
 
 Validate the target's ID, model, name, location and installed version. If it is already at the requested version, confirm Loaded state. If it is older, obtain and review update eligibility, then recheck it immediately before `beginSwapDriverForAllEligibleDevices`.
 
-For an explicitly reboot-free update, wait for the operation outcome and independently verify the new version and Loaded state. `EnsureAsync` refuses automatic downgrade and refuses an eligible scope containing any other instance. Reboot-required updates require the separate path below and explicit caller authorization.
+For an explicitly reboot-free update, wait for the operation outcome and independently verify the new version and Loaded state. `EnsureAsync` requires `allowDowngrade: true` for a lower version and refuses a scope containing any other instance. A downgrade uses the same eligibility check and driver swap as an upgrade. Configurations can lose settings absent from the older driver. Reboot-required updates require the separate path below and explicit caller authorization.
 
 ## V1 swap completion and reboot
 
