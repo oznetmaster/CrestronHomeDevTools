@@ -80,6 +80,35 @@ affected checks, preserve historical versions and disclose limits. A form, help 
 tooling correction alone does not demand another 24 hours. A runtime change is not
 automatically exempt either. See [prior evidence](PriorEvidence.md).
 
+For an extension UI, run the shared [BuildAutomation package report](https://github.com/oznetmaster/BuildAutomation/tree/main/DriverPackaging#extension-ui-reporting)
+on the exact submission `.pkg` after packaging. Retain the report with the
+candidate hash. An earlier release report can support comparison when only
+submission material changed. The report is advisory. Review schema and resource
+findings, and use SDK entity definitions and runtime evidence for command and
+property bindings the report could not inspect. Treat existing programmable IDs
+as compatibility contracts, including the published Overkiz room IDs.
+
+Include the following cases in the coverage table for an initial submission
+with saved settings and for an update that affects configuration or startup:
+
+- **Full configuration replay.** Start from saved settings. Check that sign-in
+  or connection resumes, configured children keep their identities and
+  assignments, and confirmed feedback reaches Home without another setup step.
+- **Partial configuration replay.** If the driver accepts partial updates,
+  change one field through the existing configuration callback. Verify that
+  omitted settings, credentials, pairings, and device selections are retained
+  where applicable.
+- **Temporary startup failure.** Make the initial connection fail while saved
+  settings are present. Restore the dependency and verify the expected
+  automatic recovery, including offline and ready states and fresh feedback.
+  Confirm that commands issued while unavailable are not executed on recovery.
+  Distinguish a transient transport or service error from rejected credentials
+  or invalid configuration, and record the driver's observed handling of each.
+
+Identify which results come from a deterministic fake, an installed processor,
+or an observed device. Evaluate these cases with the other affected checks.
+They add no separate endurance interval or official form requirement.
+
 **Endurance entry is technical readiness plus a complete plan, not completion of
 every independent physical checklist action.** Establish installed identity,
 stable configuration, an actual functional baseline, suitable periodic checks,
