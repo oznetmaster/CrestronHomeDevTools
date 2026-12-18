@@ -41,6 +41,8 @@ public static class DriverInstanceLifecycle
 		ArgumentNullException.ThrowIfNull (client);
 		ArgumentException.ThrowIfNullOrWhiteSpace (driverId);
 		ArgumentException.ThrowIfNullOrWhiteSpace (instanceName);
+		var rollback = client.Rollback;
+		List<DriverRollback.Pending>? pending = null;
 		if (instanceName.Length > 32)
 			throw new ArgumentException ("Instance names must not exceed 32 characters.", nameof (instanceName));
 		if (locationId <= 0 || expectedDeviceId is <= 0 || timeout <= TimeSpan.Zero)
@@ -65,6 +67,8 @@ public static class DriverInstanceLifecycle
 		int deviceId;
 		if (current == null)
 			{
+			if (rollback?.RestoreRequested == true)
+				throw new InvalidOperationException ("--restore-backup requires an existing device to upgrade.");
 			if (devices.Any (device => device.Name == instanceName && device.LocationId == locationId))
 				throw new InvalidOperationException ("This room already contains another device with the configured instance name.");
 			var installReboot = reboot?.RebootAfterInstall == true ? new DriverRebootRequest ("Install", null, driver.Model, driver.Version, DriverRebootMode.ExplicitAfterOperation) : null;
@@ -109,6 +113,8 @@ public static class DriverInstanceLifecycle
 			if (!current.PropertyValues.TryGetValue ("cp.driverInformation:version", out var version) || version.ValueKind != JsonValueKind.String)
 				throw new ProcessorApiException ("The installed driver version is unknown.");
 			var installed = version.GetString ();
+			if (rollback?.RestoreRequested == true && DriverVersions.Equal (installed, driver.Version))
+				throw new InvalidOperationException ("--restore-backup requires a return upgrade. The target is already installed.");
 			if (!DriverVersions.Equal (installed, driver.Version))
 				{
 				bool downgrade = DriverVersions.CheckDirection (installed, driver.Version, allowDowngrade);
@@ -130,6 +136,8 @@ public static class DriverInstanceLifecycle
 					 ? new DriverRebootRequest ("Update", deviceId, driver.Model, driver.Version, DriverRebootMode.ExplicitAfterOperation) : null;
 				if (updateReboot != null)
 					await reboot!.BeforeSubmitAsync (updateReboot, deadline.Token).ConfigureAwait (false);
+				if (rollback != null)
+					pending = await rollback.PrepareAsync (client, eligibility, deadline.Token).ConfigureAwait (false);
 				beforeSubmission?.Invoke ();
 				var operationId = await client.BeginDriverUpdateAsync (new (driverId, eligibility), allowDowngrade, deadline.Token, updateReboot != null).ConfigureAwait (false);
 				if (updateReboot != null)
@@ -161,6 +169,8 @@ public static class DriverInstanceLifecycle
 			if (verified?.Model != driver.Model || verified.Name != instanceName || verified.LocationId != locationId)
 				throw new InvalidOperationException ("Driver identity changed during restart; activation was not verified.");
 			}
+		if (pending is { Count: > 0 })
+			await rollback!.CompleteAsync (client, pending, deadline.Token).ConfigureAwait (false);
 		return new (deviceId, driver.Model, driver.Version, action);
 		}
 	}

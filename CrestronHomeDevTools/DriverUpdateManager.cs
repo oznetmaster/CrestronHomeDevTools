@@ -160,6 +160,8 @@ public static class DriverUpdateManager
                 var request = row.Eligibility!.IsSwapDriverRequiresReboot == true ? new DriverRebootRequest ("Update", null,
                     row.Model!, row.Eligibility!.AvailableDriverVersion!, DriverRebootMode.ExplicitAfterOperation) : null;
                 if (request != null) await reboot!.BeforeSubmitAsync (request, cancellationToken).ConfigureAwait (false);
+                phase = "rollback-preflight";
+                var pending = client.Rollback == null ? null : await client.Rollback.PrepareAsync (active, row.Eligibility!, cancellationToken).ConfigureAwait (false);
                 int index = steps.Count;
                 await SaveNewAsync (Path.Combine (journalDirectory, $"{index:D3}-intent.json"), row, cancellationToken).ConfigureAwait (false);
                 phase = "update-submission";
@@ -202,6 +204,11 @@ public static class DriverUpdateManager
                     var current = after.SingleOrDefault (d => d.Id == before.Id);
                     if (current == null || (Snapshot (current) with { Version = before.Version }) != before)
                         throw new InvalidOperationException ("Updated instance identity or room changed; inspect before continuing.");
+                    }
+                if (pending is { Count: > 0 })
+                    {
+                    phase = "rollback-verification";
+                    await client.Rollback!.CompleteAsync (active, pending, cancellationToken).ConfigureAwait (false);
                     }
                 steps[index] = steps[index] with { State = "Updated", Detail = "Version, loaded state and instance identity verified." };
                 await SaveNewAsync (Path.Combine (journalDirectory, $"{index:D3}-completed.json"), steps[index], CancellationToken.None).ConfigureAwait (false);

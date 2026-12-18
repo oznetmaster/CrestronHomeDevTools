@@ -304,6 +304,10 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
               activate --driver ID --name NAME --room ID [--device ID] [--allow-downgrade]
                                        Install if absent, upgrade if older, or verify loaded.
                                        Older target versions require --allow-downgrade.
+                                       Downgrades automatically save a private Windows backup.
+                                       Use --restore-backup on the return upgrade only.
+                                       Supported on activate, update and explicit update-drivers.
+                                       Masked credentials cannot be backed up.
                                        Waits for update readiness; refuses ambiguous targets.
               commission-child --input FILE --journal DIRECTORY
                                        Commission one managed child and enter its configuration.
@@ -408,15 +412,17 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 		bool allowDowngrade = false;
 		for (var index = 1; index < args.Length; index++)
 			{
-			if (args[index] == "--allow-downgrade")
+			if (args[index] is "--allow-downgrade" or "--restore-backup")
 				{
-				if (command is not ("activate" or "update" or "update-drivers") || options.ContainsKey ("allow-downgrade"))
-					throw new ArgumentException ("Unexpected or duplicate --allow-downgrade.");
-				allowDowngrade = true;
+				var flag = args[index][2..];
+				if (command is not ("activate" or "update" or "update-drivers") || options.ContainsKey (flag))
+					throw new ArgumentException ($"Unexpected or duplicate --{flag}.");
+				bool enabled = true;
 				if (index + 1 < args.Length && !args[index + 1].StartsWith ("--", StringComparison.Ordinal)
-					&& !bool.TryParse (args[++index], out allowDowngrade))
-					throw new ArgumentException ("Use --allow-downgrade alone or with true or false.");
-				options.Add ("allow-downgrade", allowDowngrade.ToString ());
+					&& !bool.TryParse (args[++index], out enabled))
+					throw new ArgumentException ($"Use --{flag} alone or with true or false.");
+				if (flag == "allow-downgrade") allowDowngrade = enabled;
+				options.Add (flag, enabled.ToString ());
 				continue;
 				}
 			if (!args[index].StartsWith ("--", StringComparison.Ordinal) || index + 1 == args.Length)
@@ -426,6 +432,9 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				throw new ArgumentException ("Unknown or duplicate option. Run with --help.");
 			index++;
 			}
+		bool restoreBackup = options.GetValueOrDefault ("restore-backup") == bool.TrueString;
+		if (restoreBackup && (allowDowngrade || options.ContainsKey ("all")))
+			throw new ArgumentException ("Use --restore-backup only with an explicit upgrade, without --allow-downgrade or --all.");
 		var preauthorizedReboot = command == "reboot" && RebootConfirmation.ValidateCliAuthorization (
 			 options.GetValueOrDefault ("processor"), options.GetValueOrDefault ("confirm-reboot"), interactive && !Console.IsInputRedirected);
 		string Required (string key) => options.TryGetValue (key, out var value) && !string.IsNullOrWhiteSpace (value) ? value : throw new ArgumentException ($"Missing --{key}.");
@@ -699,6 +708,9 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 			return reboot.Status == ProcessorRebootStatus.Unconfirmed ? 3 : 0;
 			}
 		await using var client = await ConfigurationClient.ConnectAsync (connectionOptions, new NetworkCredential (user, password), cancellation.Token);
+		if (command is "activate" or "update" or "update-drivers")
+			client.Rollback = DriverRollback.ForConsole (connectionOptions, Console.Error.WriteLine, restoreBackup);
+		List<DriverRollback.Pending>? pendingRollback = null;
 		object? result;
 		string? operationId = null;
 		switch (command)
@@ -860,6 +872,7 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				result = null;
 				break;
 			case "update":
+				pendingRollback = await client.Rollback!.PrepareAsync (client, plan!.Eligibility, cancellation.Token);
 				mutationSubmitted = true;
 				operationId = await client.BeginDriverUpdateAsync (plan!, allowDowngrade, cancellation.Token);
 				result = null;
@@ -877,6 +890,8 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 			if (command == "update" && completedOperation.Status != "Failed")
 				{
 				var instances = await client.WaitForDriverVersionAsync (plan!.Eligibility.EligibleDeviceIds!, plan.Eligibility.AvailableDriverVersion!, timeout, cancellation.Token);
+				if (pendingRollback is { Count: > 0 })
+					await client.Rollback!.CompleteAsync (client, pendingRollback, cancellation.Token);
 				result = new
 					{
 					Operation = completedOperation,

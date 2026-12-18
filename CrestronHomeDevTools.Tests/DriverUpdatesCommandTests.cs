@@ -15,6 +15,7 @@ public sealed class DriverUpdatesCommandTests
         Assert.That (result.Exit, Is.Zero);
         Assert.That (result.Output, Does.Contain ("driver-updates [--output updates.json]"));
         Assert.That (result.Output, Does.Contain ("--allow-downgrade"));
+        Assert.That (result.Output, Does.Contain ("--restore-backup"));
         Assert.That (result.Output, Does.Contain ("update-drivers --plan updates.json --all true --journal NEW_DIRECTORY"));
         }
 
@@ -27,6 +28,10 @@ public sealed class DriverUpdatesCommandTests
         Assert.That ((await Run (args.Concat (["--allow-downgrade", "--allow-downgrade"]))).Exit, Is.EqualTo (2));
         Assert.That ((await Run (args.Concat (["--allow-downgrade", "maybe"]))).Exit, Is.EqualTo (2));
         Assert.That ((await Run (["devices", "--allow-downgrade"])).Exit, Is.EqualTo (2));
+        Assert.That ((await Run (args.Concat (["--restore-backup"]))).Exit, Is.EqualTo (1));
+        Assert.That ((await Run (args.Concat (["--restore-backup", "--allow-downgrade"]))).Exit, Is.EqualTo (2));
+        Assert.That ((await Run (args.Concat (["--restore-backup", "--restore-backup"]))).Exit, Is.EqualTo (2));
+        Assert.That ((await Run (["devices", "--restore-backup"])).Exit, Is.EqualTo (2));
         }
 
     [Test]

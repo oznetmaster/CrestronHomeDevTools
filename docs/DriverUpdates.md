@@ -89,6 +89,8 @@ The name or address in `--confirm-reboot` must exactly match the selected proces
 
 To roll back a driver, select its older catalogue ID explicitly with `--drivers` and add `--allow-downgrade`. The flag cannot be combined with `--all true`. The single-plan `update` command also requires the flag for an older target and affects the entire reviewed scope. Review [configuration recovery](UserGuide.md#return-one-instance-to-a-previous-version) first. Reboot permission remains separate.
 
+The Windows console saves a per-device encrypted backup before each downgrade. To restore, review a fresh plan for the exact return upgrade and add `--restore-backup` to `update` or `update-drivers --drivers`. Omit it for an ordinary upgrade. Each selected driver needs a matching backup for every affected instance. A batch stops at the first mismatch and does not undo earlier updates.
+
 The tool binds the report to the processor address, ports and verified HTTPS certificate. It rechecks the entire selection before the first update and rechecks each driver immediately before its operation. It verifies the resulting version, loaded state, instance identity and room before moving on. A changed version, scope, catalogue identity or device identity stops the batch. It does not silently add newly eligible devices, select a newer release or downgrade a driver without explicit permission.
 
 Saved profiles and `--settings` plus `--credentials` work as with other DevTools commands. Passwords are never command-line arguments. With named encrypted credentials, settings contain only the target and ports; login and trust stay in the existing protected store. Reports contain only selected metadata, not raw configuration properties.

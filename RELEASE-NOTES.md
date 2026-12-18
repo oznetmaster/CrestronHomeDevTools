@@ -1,11 +1,11 @@
-# CrestronHomeDevTools 1.32.0
+# CrestronHomeDevTools 1.33.0
 
-Adds explicit driver rollback using the original package and the existing Home device.
+The Windows console now saves an encrypted per-device backup before a driver downgrade. Use `--restore-backup` on the direct return upgrade to restore readable settings and missing event sequences.
 
-- Use `activate --allow-downgrade` for a single instance, `update --allow-downgrade` for a reviewed plan, or `update-drivers --drivers ID --allow-downgrade` for explicitly selected catalogue entries. Bulk `--all` remains upgrade-only.
-- The .NET library adds `allowDowngrade` overloads. Existing signatures remain available. Lower targets now require explicit permission even when submitting a reviewed plan directly.
-- The tool checks versions, swap eligibility, affected devices and restart requirements. Declining a downgrade before activation submission releases the processor lease.
+- Use `--allow-downgrade` when moving to an older version. Use the same Windows account, computer and pinned processor for both swaps.
+- Restoration is optional for `activate`, `update --plan` and `update-drivers --drivers`. A normal upgrade archives the pending backup without applying it. Bulk `--all` cannot request restoration.
+- The console checks device identity, room, versions and intervening edits. It preserves matching sequences and pastes missing ones only into empty events. It verifies the result by reading it back.
 
-**Back up settings and programming before rollback.** In a live downgrade and return upgrade, the original device and ten sequences survived both swaps. Home retained only the two settings shared by both versions. Reapplying the newer settings restored the full configuration. Check saved values and event assignments after each change.
+**Keep masked credentials separately.** Home hides these values. Recovery supports a single configuration step with writable string values and the device's own single-trigger flat command sequences. On the test processor, recovery restored ten missing settings and verified all ten existing sequences without duplicating steps.
 
 See the [rollback guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/UserGuide.md#return-one-instance-to-a-previous-version). Requires .NET 10. The configuration API remains unofficial and firmware-dependent.

@@ -12,6 +12,7 @@ public sealed partial class ConfigurationClient : IAsyncDisposable
 	private const string DriverCommandPrefix = "cp.platformDriverController:";
 	private readonly IConfigurationConnection _connection;
 	private readonly bool _ownsConnection;
+	internal DriverRollback? Rollback { get; set; }
 
 	public ConfigurationClient (IConfigurationConnection connection, bool ownsConnection = false)
 		{

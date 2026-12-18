@@ -57,8 +57,8 @@ CLI commands do not prompt for missing trust or silently accept a new key. Suppl
 | `eligibility --driver ID` | Inspect versions, eligible installed instances and reboot/swap support. |
 | `plan-update --driver ID --output FILE` | Save the proposed update scope for review. No processor change. |
 | `deploy --package FILE` | Upload/import a package and confirm catalogue availability. No instance update. |
-| `activate --driver ID --name NAME --room ID [--device ID] [--allow-downgrade]` | Install, change the version of one matching instance, or verify a current instance. |
-| `update --plan FILE [--allow-downgrade]` | Recheck and apply the reviewed version to all eligible instances in the plan. |
+| `activate --driver ID --name NAME --room ID [--device ID] [--allow-downgrade or --restore-backup]` | Install, change the version of one matching instance, or verify a current instance. |
+| `update --plan FILE [--allow-downgrade or --restore-backup]` | Recheck and apply the reviewed version to all eligible instances in the plan. |
 | `refresh` | Refresh the catalogue from staged import files. |
 | `reload-scope --device ID` | Inspect the affected device scope for a reload. |
 | `reboot [--processor TARGET --confirm-reboot TARGET]` | Reboot the whole processor with interactive or explicit target-matched unattended authorization. |
@@ -84,7 +84,7 @@ Catalogue import is asynchronous. `activate` waits for catalogue availability, e
 
 ### Return one instance to a previous version
 
-Back up the configuration and record the event programming before swapping. Save any masked credentials separately. Older drivers can omit settings or events. Even after upgrading again, Home may retain only the settings shared by both versions. Compare the saved values and sequences and restore missing items before resuming operation.
+The Windows console saves a private backup automatically before a downgrade. **Restoring is optional.** Keep masked credentials separately. Home hides their values and DevTools omits them from writes. Check that the device can still authenticate after the upgrade.
 
 Deploy the original package, confirm its version and review `eligibility --driver CATALOGUE_ID`. Use the older package's catalogue ID and the existing Home device ID.
 
@@ -92,7 +92,19 @@ Deploy the original package, confirm its version and review `eligibility --drive
 CrestronHomeDevTools.Console.exe activate --profile development --driver CATALOGUE_ID --name "Example Driver" --room 12 --device 17 --allow-downgrade
 ```
 
-This permission applies to one invocation. Home must support the swap. To return, deploy the newer package and activate its catalogue ID on the same device without the flag.
+Home must support the swap. To restore, deploy the original newer package and use its catalogue ID on the same device. Include `--restore-backup` **on the upgrade itself**.
+
+```powershell
+CrestronHomeDevTools.Console.exe activate --profile development --driver ORIGINAL_CATALOGUE_ID --name "Example Driver" --room 12 --device 17 --restore-backup
+```
+
+An ordinary upgrade leaves Home's configuration and programming as supplied by the swap. It archives the pending backup as `.skipped`. The flag cannot be applied retroactively to an already installed version. A verified restore archives the backup as `.verified`. Both archives remain encrypted under `%LOCALAPPDATA%\CrestronHomeDevTools\DriverRollbacks`. Keep these files private and use the same Windows account and machine for both operations.
+
+The console also supports `update --plan` and `update-drivers --drivers`. Select explicit IDs. Do not combine restore with `--all` or `--allow-downgrade`. Recovery covers a direct return to the saved version on the same pinned processor, device and room. The console checks the older driver's readable settings and bindings against its post-downgrade snapshot. If they changed, it stops before upgrading that driver. Review those edits before choosing an ordinary upgrade.
+
+The backup covers writable string settings and the device's own unbound events and single-trigger flat command sequences. Reconfiguration requires a matching single wizard step. DevTools leaves identical sequences alone and pastes only into empty events. It refuses conflicting programming. It cannot recover masked values, external scenes or references from other devices. Low-level library calls do not use the console's backup store.
+
+If the swap or verification stops, inspect the live version, backup and lease receipt before further changes. An error after a swap can mean the new version is already installed. DevTools retains the pending encrypted backup and does not automatically retry an uncertain write.
 
 In 1.16.2, an unconfirmed preparation or commissioning reply is retained beside the private lease receipt as `<owner>.failure.json`. The CLI prints that file's location, not its contents. Inspect its `Command` and `Response` together with fresh processor inventory before deciding how to recover. The response can contain private data and belongs outside source control and public CI artifacts. Recording it does not classify the operation as stopped, release the reservation or retry the request. If the diagnostic file cannot be written, the original failure and retained reservation still apply.
 
