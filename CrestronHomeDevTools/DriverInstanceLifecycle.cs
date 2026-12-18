@@ -156,6 +156,8 @@ public static class DriverInstanceLifecycle
 					var operation = await client.WaitForOperationAsync (operationId, timeout, deadline.Token).ConfigureAwait (false);
 					if (operation.Status == "Failed")
 						throw new ProcessorApiException ("The processor reported an update failure.");
+					if (!operation.CanVerifyDriverUpdate)
+						throw new ProcessorApiException ("Driver update outcome unknown. Inspect the processor before retrying.");
 					}
 				if (updateReboot != null)
 					client = await reboot!.RecoverAsync (updateReboot, client, deadline.Token).ConfigureAwait (false);

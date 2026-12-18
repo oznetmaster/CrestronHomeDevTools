@@ -188,7 +188,7 @@ public static class DriverUpdateManager
                 else
                     {
                     var result = await active.WaitForOperationAsync (operation, timeout, cancellationToken).ConfigureAwait (false);
-                    if (!result.Succeeded)
+                    if (!result.CanVerifyDriverUpdate)
                         {
                         uncertain = result.Status != "Failed";
                         steps[index] = steps[index] with { State = uncertain ? "Unconfirmed" : "Failed", Detail = "Processor did not confirm successful completion; remaining updates were not submitted." };

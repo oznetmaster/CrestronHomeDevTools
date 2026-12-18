@@ -140,10 +140,11 @@ public sealed class DriverUpdateManagerTests
         Assert.That (DriverUpdateManager.SelectUpdates (report, true, [], true).Length, Is.EqualTo (1));
         }
 
-    [Test]
-    public async Task SuccessfulBatchVerifiesVersionsAndRetainsEachStep ()
+    [TestCase ("Succeeded")]
+    [TestCase ("Ended")]
+    public async Task SuccessfulBatchVerifiesVersionsAndRetainsEachStep (string status)
         {
-        var wire = new Wire ();
+        var wire = new Wire { Status = status };
         wire.AddSecondDriver ();
         var report = await Inspect (wire);
         var result = await Apply (wire, report);
@@ -153,6 +154,62 @@ public sealed class DriverUpdateManagerTests
         Assert.That (result.Steps.All (s => s.State == "Updated"), Is.True);
         Assert.That (File.Exists (Path.Combine (_root, "001-completed.json")), Is.True);
         Assert.That (wire.Completed, Is.EqualTo (wire.Submitted));
+        }
+
+    [TestCase ("Succeeded", true)]
+    [TestCase ("Ended", false)]
+    public async Task ConsoleReportsVerifiedUpdateAndPreservesProcessorEvent (string status, bool explicitSuccess)
+        {
+        var wire = new Wire ();
+        wire.AddSharedInstance ();
+        wire.Complete ("driver-a");
+        var result = await DriverUpdateOutput.CompleteAsync (new (wire), new ("op", status, null),
+            wire.Eligibility["driver-a"]!, null, TimeSpan.FromSeconds (1), default);
+        var json = JsonSerializer.SerializeToElement (result);
+        Assert.That (json.GetProperty ("Succeeded").GetBoolean (), Is.True);
+        Assert.That (json.GetProperty ("Verified").GetBoolean (), Is.True);
+        Assert.That (json.GetProperty ("Instances").GetArrayLength (), Is.EqualTo (2));
+        Assert.That (json.GetProperty ("Operation").GetProperty ("Status").GetString (), Is.EqualTo (status));
+        Assert.That (json.GetProperty ("Operation").GetProperty ("Succeeded").GetBoolean (), Is.EqualTo (explicitSuccess));
+        }
+
+    [TestCase ("Failed")]
+    [TestCase ("Unknown")]
+    public async Task ConsoleNeverOverridesFailureOrUnknownEvenIfVersionsMatch (string status)
+        {
+        var wire = new Wire ();
+        wire.Complete ("driver-a");
+        var operation = new OperationResult ("op", status, null);
+        var result = await DriverUpdateOutput.CompleteAsync (new (wire), operation,
+            wire.Eligibility["driver-a"]!, null, TimeSpan.FromSeconds (1), default);
+        Assert.That (result, Is.SameAs (operation));
+        }
+
+    [Test]
+    public async Task ConsoleRejectsEndedWhenAnotherInstanceFailedToLoad ()
+        {
+        var wire = new Wire { Fault = "load" };
+        wire.AddSharedInstance ();
+        wire.Complete ("driver-a");
+        await Assert.ThrowsAsync<InvalidOperationException> (async () => await DriverUpdateOutput.CompleteAsync (new (wire),
+            new ("op", "Ended", null), wire.Eligibility["driver-a"]!, null, TimeSpan.FromSeconds (1), default));
+        }
+
+    [TestCase ("identity")]
+    [TestCase ("load")]
+    [TestCase ("stale")]
+    public async Task EndedRequiresEveryInstanceToVerifyBeforeNextUpdate (string fault)
+        {
+        var wire = new Wire { Status = "Ended", Fault = fault };
+        wire.AddSecondDriver ();
+        wire.AddSharedInstance ();
+        var result = await Apply (wire, await Inspect (wire));
+        Assert.That (result.State, Is.EqualTo ("Stopped"));
+        Assert.That (result.SafeToReleaseReservation, Is.False);
+        Assert.That (result.Steps.Single ().State, Is.EqualTo ("Unconfirmed"));
+        Assert.That (result.Reason, Does.StartWith ("loaded-instance-verification"));
+        Assert.That (wire.Submitted, Is.EqualTo (new[] { "driver-a" }));
+        Assert.That (File.Exists (Path.Combine (_root, "000-completed.json")), Is.False);
         }
 
     [TestCase ("version")]
@@ -300,6 +357,7 @@ public sealed class DriverUpdateManagerTests
         public readonly Dictionary<int, DeviceInfo> Devices = [];
         public readonly List<string> Submitted = [], Completed = [], EligibilityQueries = [];
         public string? Fault;
+        public string Status = "Succeeded";
         public bool QueryFailure, TruncateBroadCatalogue;
         public readonly List<string> Searches = [];
         public int DisposeCount;
@@ -309,6 +367,11 @@ public sealed class DriverUpdateManagerTests
             Catalogue["irrelevant"] = new () { Id = "irrelevant", Model = "Not installed", Version = "1.0.0.0" };
             }
         public void AddSecondDriver () => Add ("driver-b", "Other", 11);
+        public void AddSharedInstance ()
+            {
+            Devices[12] = Devices[10] with { Id = 12, Name = "Device 12", LocationId = 2, PropertyValues = new (Devices[10].PropertyValues) };
+            Eligibility["driver-a"] = Eligibility["driver-a"]! with { EligibleDeviceIds = [10, 12] };
+            }
         private void Add (string id, string model, int device)
             {
             Catalogue[id] = new () { Id = id, Model = model, Manufacturer = "Example", Developer = "Example", Version = "2.0.0.0", AvailabilityState = "Available" };
@@ -324,7 +387,10 @@ public sealed class DriverUpdateManagerTests
                 {
                 Devices[device].PropertyValues["cp.driverInformation:version"] = JsonSerializer.SerializeToElement (Eligibility[id]!.AvailableDriverVersion);
                 Devices[device].PropertyValues["cp.driverConfiguration:driverLoadingStatus"] = JsonSerializer.SerializeToElement ("Loaded");
+                if (device != Eligibility[id]!.EligibleDeviceIds!.Last ()) continue;
                 if (Fault == "identity") Devices[device] = Devices[device] with { LocationId = 99 };
+                if (Fault == "load") Devices[device].PropertyValues["cp.driverConfiguration:driverLoadingStatus"] = JsonSerializer.SerializeToElement ("FailedToLoad");
+                if (Fault == "stale") Devices[device].PropertyValues["cp.driverInformation:version"] = JsonSerializer.SerializeToElement ("1.0.0.0");
                 }
             }
         public Task<T?> GetAsync<T> (string path, CancellationToken token) => Task.FromResult (Convert<T> (path == "v2/Devices"
@@ -357,7 +423,7 @@ public sealed class DriverUpdateManagerTests
             if (Fault == "failed") return Task.FromResult (new OperationResult (operation, "Failed", "private"));
             if (Fault == "unknown") return Task.FromResult (new OperationResult (operation, "Unknown", null));
             Complete (operation);
-            return Task.FromResult (new OperationResult (operation, "Succeeded", null));
+            return Task.FromResult (new OperationResult (operation, Status, null));
             }
         public Task<DriverSwapResult> WaitForDriverSwapAsync (string operation, string driver, TimeSpan timeout, CancellationToken token)
             => Task.FromResult (new DriverSwapResult (operation, driver, true, []));

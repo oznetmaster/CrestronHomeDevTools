@@ -125,6 +125,9 @@ public sealed record DriverUpdatePlan (string DriverId, DriverUpdateEligibility 
 public sealed record OperationResult (string OperationId, string Status, string? Message)
 	{
 	public bool Succeeded => Status == "Succeeded";
+
+	// Ended alone proves nothing. Driver updates can check the loaded instances independently.
+	internal bool CanVerifyDriverUpdate => Status is "Succeeded" or "Ended";
 	}
 
 public sealed class ProcessorApiException (string message, HttpStatusCode? statusCode = null) : Exception (message)

@@ -114,6 +114,8 @@ Changed package contents require a new version. Identical version strings cannot
 
 Use `plan-update` when applying the processor's update operation to a reviewed group of eligible instances. The plan records versions and IDs; `update` rechecks those values before submitting. A changed scope, missing eligibility or reboot requirement closes the operation. Keep the plan private.
 
+For `update`, use the command exit code and the top-level `Succeeded` and `Verified` fields. A successful result requires the requested version to be loaded on every reviewed instance and any pending backup or restore checks to finish. The nested `Operation` records the original processor event. Home can send `Ended` without an explicit `Succeeded` event. In that case `Operation.Succeeded` remains false even when the verified update succeeded. Check the overall result before considering a retry.
+
 Removal checks the exact ID, model, version and affected dependencies, then waits for the instance to disappear. The catalogue package remains available for a later install. Save test results and confirm no test is running before removing a processor test host. Updated tools and hosts coordinate that exclusion through the shared reservation; older hosts and other clients do not. Do not infer completed removal merely because a tile vanished or its room assignment was cleared.
 
 ## Outputs and exit codes

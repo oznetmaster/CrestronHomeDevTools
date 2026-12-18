@@ -887,18 +887,8 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				? await client.WaitForDriverRefreshReceiptAsync (operationId, timeout, cancellationToken: cancellation.Token) : null;
 			var completedOperation = receipt?.Operation ?? await client.WaitForOperationAsync (operationId, timeout, cancellation.Token);
 			result = receipt is null ? completedOperation : receipt;
-			if (command == "update" && completedOperation.Status != "Failed")
-				{
-				var instances = await client.WaitForDriverVersionAsync (plan!.Eligibility.EligibleDeviceIds!, plan.Eligibility.AvailableDriverVersion!, timeout, cancellation.Token);
-				if (pendingRollback is { Count: > 0 })
-					await client.Rollback!.CompleteAsync (client, pendingRollback, cancellation.Token);
-				result = new
-					{
-					Operation = completedOperation,
-					Verified = true,
-					Instances = instances
-					};
-				}
+			if (command == "update")
+				result = await DriverUpdateOutput.CompleteAsync (client, completedOperation, plan!.Eligibility, pendingRollback, timeout, cancellation.Token);
 			}
 		mutationStopped = true;
 		Console.WriteLine (JsonSerializer.Serialize (result, command == "monitor-managed-children" ? null : jsonOptions));
