@@ -29,6 +29,12 @@ public sealed class SubmissionPackageTests
 		}
 
 	[TestCase ("missingPdf", "matching-pdf")]
+	[TestCase ("missingNotices", "driver-notices")]
+	[TestCase ("emptyNotices", "driver-notices")]
+	[TestCase ("onlyCopyright", "driver-notices")]
+	[TestCase ("onlyLicense", "driver-notices")]
+	[TestCase ("dependencyOnly", "driver-notices")]
+	[TestCase ("duplicateNotice", "driver-notices")]
 	[TestCase ("unnamedPdf", "matching-pdf")]
 	[TestCase ("unnamedPdf", "unnamed-document")]
 	[TestCase ("pdfWrongCase", "matching-pdf")]
@@ -185,6 +191,19 @@ public sealed class SubmissionPackageTests
 				metadata.Remove ("dependencyGroup");
 			Add (Basename + ".dat", JsonSerializer.Serialize (metadata));
 			Add (Basename + ".dll", "Never loaded or executed");
+			const string copyright = "Copyright (c) 2026 Example Author\n";
+			const string terms = "Permission is hereby granted for use of this synthetic fixture.";
+			const string filename = "THIRD-PARTY-NOTICES.txt";
+			if (defect != "missingNotices")
+				Add (filename, defect switch
+					{
+					"emptyNotices" => " ",
+					"onlyCopyright" => copyright,
+					"onlyLicense" => terms,
+					"dependencyOnly" => "Driver and third-party notices\n\nDriver license documents: driver\n\n" + copyright + terms,
+					_ => copyright + terms
+					});
+			if (defect == "duplicateNotice") Add (filename.ToLowerInvariant (), copyright + terms);
 			if (defect != "missingPdf")
 				Add (defect == "unnamedPdf" ? ".pdf" : defect == "pdfWrongCase" ? Basename.ToUpperInvariant () + ".pdf" : defect == "pdfInSubfolder" ? "docs/" + Basename + ".pdf" : Basename + ".pdf",
 					defect == "invalidPdf" ? "not a PDF" : "%PDF-1.7\nMinimal header fixture; full document validation is a separate gate.");

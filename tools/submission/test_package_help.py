@@ -63,6 +63,7 @@ class PackageHelpTests(unittest.TestCase):
                     "assemblyFileName": self.assembly + ".dll", "developerContact": {"email": self.general["Developer"].get("Email", ""), "website": self.general["Developer"].get("Website", "")}}
         with ZipFile(self.package, "w") as archive:
             archive.writestr(self.assembly + ".dll", b"synthetic DLL; never deployed")
+            archive.writestr("THIRD-PARTY-NOTICES.txt", "Copyright Example Author\nPermission is hereby granted for testing.")
             archive.writestr(self.assembly + ".dat", json.dumps(metadata))
             archive.writestr(pdf_name or self.assembly + ".pdf", pdf if pdf is not None else (self.include / (self.assembly + ".pdf")).read_bytes())
 

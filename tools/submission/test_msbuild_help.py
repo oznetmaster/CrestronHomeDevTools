@@ -22,6 +22,10 @@ class MsBuildHelpTests(unittest.TestCase):
         self.addCleanup(self.fixture.doCleanups)
         self.root = self.fixture.root
         self.tools = Path(__file__).resolve().parent
+        import test_dependency_notices
+        dependency = test_dependency_notices.DependencyNoticeTests()
+        dependency.setUp()
+        self.addCleanup(dependency.doCleanups)
         self.dotnet = os.environ.get("SUBMISSION_TEST_DOTNET") or shutil.which("dotnet")
         if not self.dotnet and os.name == "nt":
             self.dotnet = str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "dotnet/dotnet.exe")
@@ -80,6 +84,7 @@ else:
         props = ET.SubElement(project, "PropertyGroup")
         values = {"CrestronSubmission": "true", "Configuration": "Release", "BaseIntermediateOutputPath": "obj/",
                   "TargetDir": str(self.root / "bin") + "/", "AssemblyName": self.fixture.assembly,
+                  "TargetPath": str(dependency.driver), "SubmissionDependencyNotices": str(dependency.manifest),
                   "DriverManifestFile": str(self.fixture.manifest), "SubmissionPython": sys.executable,
                   "SubmissionSoffice": str(renderer), "SubmissionHelpTemplate": str(self.fixture.fixture.template),
                   "SubmissionHelpTemplateSha256": self.fixture.fixture.digest,
@@ -90,6 +95,9 @@ else:
         ET.SubElement(project, "Import", Project=str(self.tools / "CrestronSubmissionHelp.targets"))
         ET.SubElement(project, "Target", Name="BumpDriverVersion", DependsOnTargets="ValidateSubmissionHelpSettings")
         compile_target = ET.SubElement(project, "Target", Name="CoreCompile")
+        ET.SubElement(compile_target, "MakeDir", Directories="$(TargetDir)")
+        ET.SubElement(compile_target, "Copy", SourceFiles=str(dependency.inputs), DestinationFiles="$(TargetDir)merge_inputs.txt",
+                      Condition="!Exists('$(TargetDir)merge_inputs.txt')")
         ET.SubElement(compile_target, "WriteLinesToFile", File=str(self.root / "compiled.txt"), Lines="compiled", Overwrite="true")
         ET.SubElement(project, "Target", Name="Build", DependsOnTargets="CoreCompile")
         pack = ET.SubElement(project, "Target", Name="PackageDriver", AfterTargets="Build",
@@ -179,6 +187,12 @@ else:
         result = self.run_build("-p:PackageDriverIgnoreExitCode=true")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot ignore", result.stdout + result.stderr)
+        self.assertFalse((self.root / "compiled.txt").exists())
+
+    def test_candidate_requires_notices_before_compile(self):
+        result = self.run_build("-p:SubmissionDependencyNotices=")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("dependency-notice inventory", result.stdout + result.stderr)
         self.assertFalse((self.root / "compiled.txt").exists())
 
     def test_failed_packager_cannot_reuse_an_old_package_or_emit_success(self):

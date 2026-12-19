@@ -39,7 +39,7 @@ Licensed under the MIT License. See LICENSE in the repository root.
     <Error Condition="!Exists('$(SubmissionHelpTemplate)') Or '$(SubmissionHelpTemplateSha256)' == ''" Text="Provide the pinned official help template and its SHA-256." />
     <Error Condition="!Exists('$(SubmissionHelpContent)') Or !Exists('$(DriverManifestFile)')" Text="Provide the public help content and driver manifest." />
     <Error Condition="'$(SubmissionDeveloperToken)' == '' Or ('$(SubmissionSupportEmail)' == '' And '$(SubmissionSupportWebsite)' == '')" Text="Provide the approved public developer token and at least one support email or website." />
-    <Error Condition="'$(SubmissionDependencyNotices)' != '' And !Exists('$(SubmissionDependencyNotices)')" Text="Provide the reviewed dependency-notice inventory." />
+    <Error Condition="'$(SubmissionDependencyNotices)' == '' Or !Exists('$(SubmissionDependencyNotices)')" Text="Provide the reviewed dependency-notice inventory." />
   </Target>
 
   <!-- Drivers call validation before their version bump and prepare before CoreCompile. -->
@@ -51,13 +51,13 @@ Licensed under the MIT License. See LICENSE in the repository root.
   <Target Name="StageSubmissionHelp" DependsOnTargets="PrepareSubmissionHelp" Condition="'$(CrestronSubmission)' == 'true' And '$(BuildForTests)' != 'true' And '$(DesignTimeBuild)' != 'true'">
     <Exec Command="$(_SubmissionHelpCommand) stage --manifest &quot;$(DriverManifestFile)&quot; --content &quot;$(SubmissionHelpContent)&quot; --assembly &quot;$(AssemblyName)&quot; --receipt &quot;$(_SubmissionHelpReceipt)&quot; --include-directory &quot;$(TargetDir)patched/IncludeInPkg&quot;" />
     <Delete Files="$(TargetDir)$(AssemblyName).pkg" />
-    <Exec Condition="'$(SubmissionDependencyNotices)' != ''" Command="$(_SubmissionNoticesCommand) stage --manifest &quot;$(SubmissionDependencyNotices)&quot; --merge-inputs &quot;$(TargetDir)merge_inputs.txt&quot; --driver-assembly &quot;$(TargetPath)&quot; --include-directory &quot;$(TargetDir)patched/IncludeInPkg&quot; --receipt &quot;$(_SubmissionNoticesReceipt)&quot;" />
+    <Exec Command="$(_SubmissionNoticesCommand) stage --manifest &quot;$(SubmissionDependencyNotices)&quot; --merge-inputs &quot;$(TargetDir)merge_inputs.txt&quot; --driver-assembly &quot;$(TargetPath)&quot; --include-directory &quot;$(TargetDir)patched/IncludeInPkg&quot; --receipt &quot;$(_SubmissionNoticesReceipt)&quot;" />
   </Target>
 
   <!-- Call only AFTER ManifestUtil succeeds. The receipt stays in obj, outside the PKG. -->
   <Target Name="VerifySubmissionHelp" Condition="'$(CrestronSubmission)' == 'true' And '$(BuildForTests)' != 'true' And '$(DesignTimeBuild)' != 'true'">
     <Exec Command="$(_SubmissionNormalizeCommand) --package &quot;$(TargetDir)$(AssemblyName).pkg&quot; --report &quot;$(_SubmissionHelpWork)/package-paths.json&quot;" />
-    <Exec Condition="'$(SubmissionDependencyNotices)' != ''" Command="$(_SubmissionNoticesCommand) verify --manifest &quot;$(SubmissionDependencyNotices)&quot; --merge-inputs &quot;$(TargetDir)merge_inputs.txt&quot; --driver-assembly &quot;$(TargetPath)&quot; --receipt &quot;$(_SubmissionNoticesReceipt)&quot; --package &quot;$(TargetDir)$(AssemblyName).pkg&quot; --report &quot;$(_SubmissionHelpWork)/packaged-notices.json&quot;" />
+    <Exec Command="$(_SubmissionNoticesCommand) verify --manifest &quot;$(SubmissionDependencyNotices)&quot; --merge-inputs &quot;$(TargetDir)merge_inputs.txt&quot; --driver-assembly &quot;$(TargetPath)&quot; --receipt &quot;$(_SubmissionNoticesReceipt)&quot; --package &quot;$(TargetDir)$(AssemblyName).pkg&quot; --report &quot;$(_SubmissionHelpWork)/packaged-notices.json&quot;" />
     <Exec Command="$(_SubmissionHelpCommand) verify --manifest &quot;$(DriverManifestFile)&quot; --content &quot;$(SubmissionHelpContent)&quot; --assembly &quot;$(AssemblyName)&quot; --receipt &quot;$(_SubmissionHelpReceipt)&quot; --package &quot;$(TargetDir)$(AssemblyName).pkg&quot; --report &quot;$(_SubmissionHelpWork)/packaged-help.json&quot;" />
     <Message Importance="high" Text="Submission help packaged and verified. Retain $(_SubmissionHelpWork) with the candidate build artifacts. Full submission validation remains required." />
   </Target>

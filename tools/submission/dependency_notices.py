@@ -69,8 +69,13 @@ def prepare(manifest, merge_inputs, driver_assembly):
         return ", ".join(value)
     lines = ["Driver and third-party notices", "", "Driver license documents: " + notice_ids(plan["driverNoticeIds"]), "",
              "Merged dependency inventory (third-party terms remain applicable):", ""]
+    # Only the explicitly selected driver documents count, never a vendor's notice.
+    driver_text = "\n".join(documents[key][1] for key in plan["driverNoticeIds"])
+    if ("\x00" in driver_text or not re.search(r"(?im)^[ \t]*(?:copyright\b|©)[^\n]*[^\W\d_]{2}", driver_text)
+            or not re.search(r"(?i)\b(?:permission is hereby granted|redistribution and use|licensed under|license grant|grant of copyright license|permission to use|you may (?:copy|use|redistribute))\b", driver_text)):
+        raise ValueError("Driver documents require copyright and license terms")
     expected = {}
-    if not isinstance(plan["components"], list) or not plan["components"]:
+    if not isinstance(plan["components"], list):
         raise ValueError("Supply the merged dependency inventory")
     for item in plan["components"]:
         keys(item, ("assembly", "sha256", "packageId", "packageVersion", "license", "copyright", "noticeIds"))
@@ -108,6 +113,8 @@ def prepare(manifest, merge_inputs, driver_assembly):
     for identifier, (source, content) in documents.items():
         lines.extend(["=" * 72, identifier, "Source: " + source, "", content, ""])
     rendered = ("\n".join(lines)).encode("utf-8")
+    if len(rendered) > 16 * 1024 * 1024:
+        raise ValueError("Driver notices exceed the package preflight limit")
     return rendered, {"schemaVersion": 1, "inventorySha256": sha(data), "noticesSha256": sha(rendered),
                       "fileName": FILENAME, "mergedDependencies": actual}
 

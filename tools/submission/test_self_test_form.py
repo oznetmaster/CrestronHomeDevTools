@@ -56,6 +56,7 @@ class SelfTestFormTests(unittest.TestCase):
                     "dependencyGroup": ""}
         with ZipFile(self.package, "w") as archive:
             archive.writestr(self.package.stem + ".dll", b"synthetic; never executed or deployed")
+            archive.writestr("THIRD-PARTY-NOTICES.txt", "Copyright Example Author\nPermission is hereby granted for testing.")
             archive.writestr(self.package.stem + ".dat", json.dumps(metadata))
             archive.writestr(self.package.stem + ".pdf", self.source)
         self.identity = {"packageSha256": forms.sha(self.package.read_bytes()), "sourceCommit": "a" * 40,

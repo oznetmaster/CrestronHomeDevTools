@@ -24,7 +24,7 @@ class DependencyNoticeTests(unittest.TestCase):
         self.dependency = self.root / "Library.dll"
         self.dependency.write_bytes(b"synthetic library")
         self.license = self.root / "LICENSE.txt"
-        self.license.write_bytes(b"Synthetic license\nCopyright Original Author\nPreserve this notice.\n")
+        self.license.write_bytes(b"Synthetic license\nCopyright Original Author\nPermission is hereby granted for testing.\n")
         self.plan = {"schemaVersion": 1, "driverNoticeIds": ["license"], "documents": [
             {"id": "license", "path": "LICENSE.txt", "sha256": sha(self.license.read_bytes()), "source": "Synthetic fixture, not actual licensing"}],
             "components": [{"assembly": "Library.dll", "sha256": sha(self.dependency.read_bytes()), "packageId": "Example",
@@ -152,6 +152,28 @@ class DependencyNoticeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.stage()
         self.assertEqual(before, (self.include / notices.FILENAME).read_bytes())
+
+    def test_driver_only_requires_exactly_the_driver(self):
+        self.plan["components"] = []
+        self.save()
+        for inputs in ([self.driver, self.dependency], [self.driver, self.driver], []):
+            self.inputs.write_text("\n".join(map(str, inputs)))
+            with self.assertRaises(ValueError):
+                self.prepare()
+        self.inputs.write_text(str(self.driver))
+        self.stage()
+        self.pack()
+        self.assertEqual({}, self.verify()["mergedDependencies"])
+
+    def test_dependencies_cannot_supply_the_drivers_missing_terms(self):
+        self.plan["driverNoticeIds"] = ["driver"]
+        for value in (b"", b"Copyright Example Author", b"Permission is hereby granted to test."):
+            (self.root / "driver.txt").write_bytes(value)
+            self.plan["documents"] = self.plan["documents"][:1] + [
+                {"id": "driver", "path": "driver.txt", "sha256": sha(value), "source": "Fixture"}]
+            self.save()
+            with self.assertRaisesRegex(ValueError, "copyright and license"):
+                self.prepare()
 
     def test_archive_missing_altered_or_wrong_case_notices_fail(self):
         self.stage()

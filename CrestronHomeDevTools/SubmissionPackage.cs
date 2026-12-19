@@ -85,6 +85,8 @@ public static class SubmissionPackage
 				Issue ("driver-version", "Package driver version differs from the release candidate.");
 			input.Position = 0;
 			using var zip = new ZipArchive (input, ZipArchiveMode.Read, true);
+			if (!DriverNotices.Present (zip))
+				Issue ("driver-notices", "Include one root THIRD-PARTY-NOTICES.txt with the driver's copyright and license terms.");
 			if (zip.Entries.Count > 4096)
 				Issue ("archive-size", "The package contains more than 4096 archive entries.");
 			if (zip.Entries.GroupBy (entry => entry.FullName, StringComparer.OrdinalIgnoreCase).Any (group => group.Count () > 1))

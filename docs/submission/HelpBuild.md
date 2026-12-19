@@ -90,7 +90,7 @@ Keep the DOCX, PDF, `help-receipt.json`, `package-paths.json` and `packaged-help
 | `SubmissionHelpTemplateSha256` | Reviewed template digest |
 | `SubmissionHelpContent` | Driver's public content JSON; supplied by the driver project |
 | `SubmissionDeveloperToken` | Approved developer filename component |
-| `SubmissionDependencyNotices` | Optional reviewed merge inventory supplied by the driver. See [dependency notices](DependencyNotices.md). |
+| `SubmissionDependencyNotices` | Required reviewed merge inventory supplied by the driver, including driver-only builds. See [dependency notices](DependencyNotices.md). |
 | `SubmissionSupportEmail` / `SubmissionSupportWebsite` | Approved public contact; supply one or both. Website support requires the 1.6.0 source tools or later. |
 
 Paths are build-local settings, not values to commit to a driver repository. Use explicit arguments, environment-backed properties or a privately excluded local targets file. `BuildForTests=true` and design-time builds skip the integration. A submission build must not automatically deploy before its package checks complete.
