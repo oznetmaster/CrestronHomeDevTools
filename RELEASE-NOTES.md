@@ -1,9 +1,12 @@
-# CrestronHomeDevTools 1.33.1
+# CrestronHomeDevTools 1.34.0
 
-Driver packaging and update verification fixes.
+Add a typed Crestron Home Web API client and explicit room/media control commands.
 
-- Every new submission driver package must contain a single root `THIRD-PARTY-NOTICES.txt` with the driver's copyright and license terms. The submission stage and package preflight require the reviewed notices. The inventory binds dependency notices to the actual merge inputs, including driver-only packages with no merged dependencies.
-- Driver updates that report the processor operation as `Ended` verify the loaded version of every eligible instance before reporting success. Failed and unknown operations remain unsuccessful, and the original processor event remains available in the console output.
-- The update manager and instance lifecycle use the same verification rules, preserving the existing rollback and restoration checks.
+- List rooms and media rooms, select a source, set power, set percentage volume, mute and unmute.
+- Use an authenticated processor session or a separately saved Home Web API token. The Home Web API session uses pinned HTTPS, independent authentication and its documented response envelopes.
+- Renew expired read sessions once and avoid automatic control-command replay. Report only confirmed command acceptance, with room-state readback available.
+- Add `home-api` console commands and a named encrypted `HomeApi` token purpose.
 
-See the [dependency notices guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/submission/DependencyNotices.md) and [driver update guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/DriverUpdates.md).
+Validated live with processor-session authentication on Home 4.013.0179 Early Access (room reads and V2 session retained after Home API logout) and Home 4.012.0194 Official (source selection and Room Off with preserved room state). Dedicated-token authentication and optional volume/mute controls are covered by offline protocol tests.
+
+See the [Home Web API guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/HomeWebApi.md).

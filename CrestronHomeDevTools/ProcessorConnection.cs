@@ -16,6 +16,7 @@ public sealed class ProcessorConnection : IConfigurationConnection, ICloudBackup
 	private static readonly JsonSerializerOptions JsonOptions = new () { PropertyNameCaseInsensitive = true };
 	private readonly HttpClient _http;
 	private readonly ClientWebSocket? _socket;
+	private readonly HomeApiConnectionOptions? _homeApiOptions;
 	private readonly CancellationTokenSource _lifetime = new ();
 	private readonly SemaphoreSlim _requests = new (1);
 	private readonly OperationTracker _operations = new ();
@@ -34,10 +35,11 @@ public sealed class ProcessorConnection : IConfigurationConnection, ICloudBackup
 	private DateTimeOffset _lastValidation;
 	private bool _disposed;
 
-	internal ProcessorConnection (HttpClient http, ClientWebSocket? socket = null)
+	internal ProcessorConnection (HttpClient http, ClientWebSocket? socket = null, HomeApiConnectionOptions? homeApiOptions = null)
 		{
 		_http = http;
 		_socket = socket;
+		_homeApiOptions = homeApiOptions;
 		_lastValidation = DateTimeOffset.UtcNow;
 		}
 
@@ -93,12 +95,34 @@ public sealed class ProcessorConnection : IConfigurationConnection, ICloudBackup
 			http = new HttpClient (handler) { BaseAddress = new UriBuilder ("https", options.Host, port, "/cws/api/").Uri, Timeout = options.RequestTimeout };
 			http.DefaultRequestHeaders.Add ("Crestron-RestAPI-AuthToken", authToken);
 			http.DefaultRequestHeaders.Add ("Crestron-RestAPI-AuthKey", authKey);
-			var connection = new ProcessorConnection (http, socket);
+			var homeApiOptions = pin == null ? null : new HomeApiConnectionOptions
+				{
+				Host = options.Host, HttpsPort = port, CertificateSha256 = pin, RequestTimeout = options.RequestTimeout
+				};
+			var connection = new ProcessorConnection (http, socket, homeApiOptions);
 			await connection.ValidateSessionAsync (timeout.Token).ConfigureAwait (false);
 			connection._eventsTask = connection.ReceiveEventsAsync ();
 			return connection;
 			}
 		catch { http?.Dispose (); socket.Dispose (); throw; }
+		}
+
+	/// <summary>Open a separate Home Web API session using the token from this authenticated processor session.
+	/// Keep this connection open for the lifetime of the new client.</summary>
+	public Task<HomeApiClient> OpenHomeApiAsync (CancellationToken cancellationToken = default)
+		=> OpenHomeApiAsync (HomeApiClient.ConnectAsync, cancellationToken);
+
+	internal Task<HomeApiClient> OpenHomeApiAsync (
+		Func<HomeApiConnectionOptions, string, CancellationToken, Task<HomeApiClient>> connect, CancellationToken token)
+		{
+		ObjectDisposedException.ThrowIf (_disposed, this);
+		if (_homeApiOptions == null || (_socket != null && _socket.State != WebSocketState.Open) ||
+			!_http.DefaultRequestHeaders.TryGetValues (HomeApiClient.TokenHeader, out var values))
+			throw new ProcessorApiException ("Home Web API bootstrap requires a current authenticated processor session and a verified HTTPS pin.");
+		var tokens = values.ToArray ();
+		if (tokens.Length != 1)
+			throw new ProcessorApiException ("The processor did not supply one Home Web API token.");
+		return connect (_homeApiOptions, tokens[0], token);
 		}
 
 	public Task<T?> GetAsync<T> (string relativePath, CancellationToken cancellationToken = default)

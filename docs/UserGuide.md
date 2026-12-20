@@ -1,5 +1,7 @@
 # Console and CLI guide
 
+For documented Home Web API room and media discovery and control, see [Home Web API](HomeWebApi.md). Use a processor-session or dedicated-token authentication mode.
+
 **Processor compatibility:** Configuration-management commands require a **V2 Crestron Home processor**. V1 Crestron Home processors do not support these commands. This refers to the processor platform, not the driver type: supported V2 processors can host V1 drivers, whose update workflow requires an explicitly authorized reboot.
 
 ## Contents

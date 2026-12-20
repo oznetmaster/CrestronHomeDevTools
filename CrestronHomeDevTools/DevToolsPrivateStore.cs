@@ -14,7 +14,7 @@ namespace CrestronHomeDevTools;
 /// <summary>The purpose of a saved login. Consumers must request the matching purpose and endpoint.</summary>
 public enum DevToolsCredentialPurpose
 	{
-	Processor, Windows, Smtp, Uploader, GitHub
+	Processor, Windows, Smtp, Uploader, GitHub, HomeApi
 	}
 
 /// <summary>A private login and its endpoint binding. Never log or serialize this object to public output.</summary>
@@ -103,6 +103,13 @@ public sealed partial class DevToolsPrivateStore
 			throw new ArgumentException ("A credential needs a purpose, endpoint, username and password.");
 		if (credential.Port is < 1 or > 65535)
 			throw new ArgumentException ("Invalid endpoint port.");
+		if (credential.Purpose == DevToolsCredentialPurpose.HomeApi)
+			{
+			HomeApiClient.ValidateToken (credential.Password);
+			if (Uri.CheckHostName (credential.Host) == UriHostNameType.Unknown || credential.Port == null ||
+				ProcessorConnection.NormalizePin (credential.CertificateSha256) == null)
+				throw new ArgumentException ("Home Web API credentials need a valid hostname, HTTPS port and verified certificate pin.");
+			}
 		Save (name, new (1, name, credential, null, null), replace);
 		}
 

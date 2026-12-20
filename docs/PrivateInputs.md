@@ -2,7 +2,7 @@
 
 The `credentials` commands and `DevToolsPrivateStore` API collect private inputs once and let supported commands refer to them by name. These additions require DevTools 1.17.0 or later.
 
-The store can hold processor, Windows SSH, SMTP and uploader logins, and a signature image. Creating or populating a store never connects to a processor, sends email, uploads a file or signs a document. Existing processor `configure` profiles and protected standard-input integrations continue to work.
+The store can hold processor, Windows SSH, SMTP and uploader logins, GitHub credentials, Home Web API tokens, and a signature image. Creating or populating a store never connects to a processor, sends email, uploads a file or signs a document. Existing processor `configure` profiles and protected standard-input integrations continue to work.
 
 Protected JSON sent on standard input uses UTF-8. DevTools 1.17.4 accepts it with or without the leading byte-order marker emitted by Windows PowerShell 5.1 process input. This applies to credential import, runner setup, endurance observation/notification and submission delivery. Older consoles can reject that input as invalid credentials before making a connection; the named-credential option remains available. Keep existing endurance collectors on their pinned release while updating a separate observation console.
 
@@ -32,6 +32,10 @@ Save the following *references*, using the actual absolute store path, in a priv
 ```
 
 The bindings contain entry names, not passwords. Keep them private because their paths can identify your account and environment.
+
+### Dedicated Home Web API token
+
+DevTools 1.34.0 supports the separate `HomeApi` purpose. Use `credentials configure --name home-web --kind HomeApi` and enter the token privately, with the selected HTTPS port and certificate SHA-256 pin. Add the entry's name as `homeApi` in the bindings JSON. The default Home Web API processor mode uses the existing `processor` binding. See [Home Web API](HomeWebApi.md).
 
 ## Use saved entries
 

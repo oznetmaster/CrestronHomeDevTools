@@ -11,6 +11,7 @@ public sealed record DevToolsCredentialBindings (string StoreDirectory, string? 
 	string? Uploader = null, string? Processor = null, string? Signature = null)
 	{
 	public string? GitHub { get; init; }
+	public string? HomeApi { get; init; }
 	public static DevToolsCredentialBindings Read (string path)
 		{
 		// The same --credentials input can refer directly to an encrypted setup snapshot.
@@ -44,6 +45,7 @@ public sealed record DevToolsCredentialBindings (string StoreDirectory, string? 
 				DevToolsCredentialPurpose.Uploader => Uploader,
 				DevToolsCredentialPurpose.Processor => Processor,
 				DevToolsCredentialPurpose.GitHub => GitHub,
+				DevToolsCredentialPurpose.HomeApi => HomeApi,
 				_ => throw new ArgumentOutOfRangeException (nameof (purpose))
 				};
 		if (string.IsNullOrWhiteSpace (name))

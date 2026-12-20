@@ -57,6 +57,11 @@ static async Task<int> RunSafelyAsync (string[] args, bool interactive = false)
 
 static async Task<int> RunAsync (string[] args, bool interactive = false)
 	{
+	if (args.FirstOrDefault () == "home-api")
+		{
+		using var deadline = new CancellationTokenSource (TimeSpan.FromMinutes (5));
+		return await HomeApiCommand.RunAsync (args[1..], Console.Out, Console.Error, deadline.Token);
+		}
 	if (args.FirstOrDefault () == "published-drivers")
 		{
 		using var deadline = new CancellationTokenSource (TimeSpan.FromSeconds (90));
@@ -252,6 +257,7 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
                 --candidate-sha256 SHA256 --scratch DIR
                                        Verify the retained archive against independent trusted pins.
               credentials --help       Set up reusable encrypted private inputs without connecting or sending.
+              home-api --help           Use the documented Home Web API for room state and controls.
               resources --help         Inspect Windows prerequisites or select a named resource without changing it.
               configure                Choose a processor and save encrypted credentials locally.
               driver-updates [--output updates.json]
