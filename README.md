@@ -1,5 +1,7 @@
 # CrestronHomeDevTools
 
+Version 1.35.0 adds [read-only network device and Home entity status queries](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/DeviceStatus.md), including authenticated SSH, explicitly selected legacy CTP and Touchpanel Direct `panelStatus` feedback.
+
 Version 1.34.0 adds a typed [Home Web API client and room-control commands](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/HomeWebApi.md), with processor-session or dedicated-token authentication.
 
 Version 1.30.0 adds combined signing/submission approval checks and an explicit manual-review signing command to the complete Windows console. The reusable submission procedure now covers retained custom-collector evidence, cloud timing, endurance and cleanup, while preserving existing automated evidence validators. [Combined approval and command usage](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/submission/CombinedApproval.md) explain the scope and integration limits.
@@ -27,7 +29,7 @@ The [source-built driver-update desktop app](https://github.com/oznetmaster/Cres
 - [PowerShell prerequisite for Windows automation](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/PowerShell.md)
 - [Library example](#library-example)
 - [Home Web API media-room commands](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/HomeWebApi.md)
-- [Read-only Crestron network device discovery and status](docs/DeviceStatus.md)
+- [Read-only Crestron network device discovery and status](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/DeviceStatus.md)
 - [Driver configuration](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/DriverConfiguration.md)
 - [Cloud configuration backup listing and save APIs](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/CloudConfigurationBackups.md) (validation limits; no historical archive download)
 - [Configuration capture and guarded managed-child repair APIs](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/ManagedChildReplacement.md) (supported scope and persistence checks)

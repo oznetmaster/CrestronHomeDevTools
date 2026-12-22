@@ -1,12 +1,12 @@
-# CrestronHomeDevTools 1.34.0
+# CrestronHomeDevTools 1.35.0
 
-Add a typed Crestron Home Web API client and explicit room/media control commands.
+Add read-only status reporting for Crestron network devices and installed Home entities.
 
-- List rooms and media rooms, select a source, set power, set percentage volume, mute and unmute.
-- Use an authenticated processor session or a separately saved Home Web API token. The Home Web API session uses pinned HTTPS, independent authentication and its documented response envelopes.
-- Renew expired read sessions once and avoid automatic control-command replay. Report only confirmed command acceptance, with room-state readback available.
-- Add `home-api` console commands and a named encrypted `HomeApi` token purpose.
+- Discover native Crestron devices and interrogate firmware, hardware, Ethernet, uptime and the current IP table using pinned SSH or explicitly selected legacy CTP.
+- Report successful, unsupported, rejected, failed, empty, timed-out and unattempted queries. Read the direct `panelStatus` command when applicable, without treating an older firmware's command rejection as a device connection failure.
+- Use the existing authenticated Home configuration connection to read installed entity online, ready, configuration, driver and power feedback, including Touchpanel Direct's `panelStatus` when advertised.
+- Add the `device-status` console command, the `CrestronDeviceStatus` and `HomeDeviceStatus` library clients, and the separate encrypted `CrestronDevice` credential purpose for direct SSH devices.
 
-Validated live with processor-session authentication on Home 4.013.0179 Early Access (room reads and V2 session retained after Home API logout) and Home 4.012.0194 Official (source selection and Room Off with preserved room state). Dedicated-token authentication and optional volume/mute controls are covered by offline protocol tests.
+Validated live with an MC4-R Rev 2 on Home 4.012.0194, a TSW-760 running firmware 3.002.1061 via CTP, and an installed Touchpanel Direct platform whose Home `panelStatus` confirmed the panel was ready and the room was off. The TSW-760 rejected the direct `panelStatus` command and answered the six common diagnostic queries. All were read-only checks.
 
-See the [Home Web API guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/HomeWebApi.md).
+See the [device status guide](https://github.com/oznetmaster/CrestronHomeDevTools/blob/main/docs/DeviceStatus.md).
