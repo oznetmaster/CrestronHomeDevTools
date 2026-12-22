@@ -12,6 +12,7 @@ public sealed record DevToolsCredentialBindings (string StoreDirectory, string? 
 	{
 	public string? GitHub { get; init; }
 	public string? HomeApi { get; init; }
+	public string? CrestronDevice { get; init; }
 	public static DevToolsCredentialBindings Read (string path)
 		{
 		// The same --credentials input can refer directly to an encrypted setup snapshot.
@@ -46,6 +47,7 @@ public sealed record DevToolsCredentialBindings (string StoreDirectory, string? 
 				DevToolsCredentialPurpose.Processor => Processor,
 				DevToolsCredentialPurpose.GitHub => GitHub,
 				DevToolsCredentialPurpose.HomeApi => HomeApi,
+				DevToolsCredentialPurpose.CrestronDevice => CrestronDevice,
 				_ => throw new ArgumentOutOfRangeException (nameof (purpose))
 				};
 		if (string.IsNullOrWhiteSpace (name))

@@ -57,6 +57,11 @@ static async Task<int> RunSafelyAsync (string[] args, bool interactive = false)
 
 static async Task<int> RunAsync (string[] args, bool interactive = false)
 	{
+	if (args.FirstOrDefault () == "device-status")
+		{
+			using var deadline = new CancellationTokenSource (TimeSpan.FromMinutes (15));
+			return await DeviceStatusCommand.RunAsync (args[1..], Console.Out, Console.Error, deadline.Token);
+		}
 	if (args.FirstOrDefault () == "home-api")
 		{
 		using var deadline = new CancellationTokenSource (TimeSpan.FromMinutes (5));
@@ -258,6 +263,7 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
                                        Verify the retained archive against independent trusted pins.
               credentials --help       Set up reusable encrypted private inputs without connecting or sending.
               home-api --help           Use the documented Home Web API for room state and controls.
+              device-status --help      Discover and read network device status, including touchpanels.
               resources --help         Inspect Windows prerequisites or select a named resource without changing it.
               configure                Choose a processor and save encrypted credentials locally.
               driver-updates [--output updates.json]

@@ -14,7 +14,7 @@ namespace CrestronHomeDevTools;
 /// <summary>The purpose of a saved login. Consumers must request the matching purpose and endpoint.</summary>
 public enum DevToolsCredentialPurpose
 	{
-	Processor, Windows, Smtp, Uploader, GitHub, HomeApi
+	Processor, Windows, Smtp, Uploader, GitHub, HomeApi, CrestronDevice
 	}
 
 /// <summary>A private login and its endpoint binding. Never log or serialize this object to public output.</summary>
@@ -110,6 +110,9 @@ public sealed partial class DevToolsPrivateStore
 				ProcessorConnection.NormalizePin (credential.CertificateSha256) == null)
 				throw new ArgumentException ("Home Web API credentials need a valid hostname, HTTPS port and verified certificate pin.");
 			}
+		if (credential.Purpose == DevToolsCredentialPurpose.CrestronDevice &&
+			(Uri.CheckHostName (credential.Host) == UriHostNameType.Unknown || credential.Port == null || string.IsNullOrWhiteSpace (credential.SshFingerprint)))
+			throw new ArgumentException ("Crestron device credentials need a valid host, SSH port and verified SSH host key fingerprint.");
 		Save (name, new (1, name, credential, null, null), replace);
 		}
 
