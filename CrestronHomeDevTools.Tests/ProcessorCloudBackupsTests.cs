@@ -164,6 +164,45 @@ public sealed class ProcessorCloudBackupsTests
         tracker.Accept(Status("a","Ended"));await Assert.ThrowsAsync<InvalidDataException>(async()=>await tracker.WaitForList("a",Timeout,default));
     }
     [Test]
+    public async Task IdenticalNonadjacentRowsAreDeduplicatedInOriginalOrder()
+    {
+        var first=Entry("first");var second=Entry("second");
+        var tracker=new CloudBackupTracker();
+        tracker.Accept(ListEvent("a",first,second,first,second));
+        tracker.Accept(Status("a","Ended"));
+        Assert.That(await tracker.WaitForList("a",Timeout,default),Is.EqualTo(new[]{first,second}));
+    }
+    [Test]
+    public async Task ConflictingDuplicateBackupIdentityRemainsInvalid()
+    {
+        var first=Entry();
+        foreach(var conflict in new[]{first with{Date="changed"},first with{Version="changed"},first with{VerifiedStatus="Failed"},first with{Type="Golden"}})
+        {
+            var tracker=new CloudBackupTracker();
+            tracker.Accept(ListEvent("a",first,Entry("other"),conflict));
+            tracker.Accept(Status("a","Ended"));
+            await Assert.ThrowsAsync<InvalidDataException>(async()=>await tracker.WaitForList("a",Timeout,default));
+        }
+    }
+    [TestCase(0,false)]
+    [TestCase(1,true)]
+    [TestCase(2,false)]
+    public async Task RepeatedRowsInBeforeAndAfterListsDoNotAlterSaveVerification(int distinctNew,bool verified)
+    {
+        var one=Entry("one");var two=Entry("two");
+        var additions=Enumerable.Range(0,distinctNew).Select(index=>Entry("new-"+index)).ToArray();
+        var connection=new Fake
+        {
+            Before=[one,two,one],
+            After=[two,..additions,one,two,..additions],
+            ParseListEvents=true
+        };
+        var result=await ProcessorCloudBackups.SaveAsync(connection,10,CloudConfigurationBackupKind.Normal,Timeout);
+        Assert.That(result.NewEntryVerified,Is.EqualTo(verified));
+        Assert.That(result.NewOrUpdatedEntries,Is.EqualTo(additions));
+        Assert.That(connection.Saves,Is.EqualTo(1));
+    }
+    [Test]
     public async Task ConnectionFailureUnblocksWaitWithoutClaimingSuccess()
     {
         var tracker=new CloudBackupTracker();var wait=tracker.WaitForSave("a",Timeout,default);tracker.Fail(new IOException("closed"));
@@ -179,6 +218,7 @@ public sealed class ProcessorCloudBackupsTests
     private sealed class Fake:IConfigurationConnection,ICloudBackupEventSource
     {
         internal string? Mode;internal int Saves,Lists;
+        internal bool ParseListEvents;
         internal CloudConfigurationBackup[] Before=[Entry()],After=[Entry("new")];
         internal readonly List<(string Command,JsonElement Parameters)> Sent=[];
         public Task<T?> GetAsync<T>(string path,CancellationToken cancellationToken=default)
@@ -194,7 +234,14 @@ public sealed class ProcessorCloudBackupsTests
             return Task.FromResult((T?)(object)(commandName==ProcessorCloudBackups.SaveCommand?"save":"list-"+Lists));
         }
         public Task<IReadOnlyList<CloudConfigurationBackup>> WaitForCloudConfigurationListAsync(string operationId,TimeSpan timeout,CancellationToken token=default)
-            =>Task.FromResult<IReadOnlyList<CloudConfigurationBackup>>(Lists==1?Before:After);
+        {
+            var rows=Lists==1?Before:After;
+            if(!ParseListEvents)return Task.FromResult<IReadOnlyList<CloudConfigurationBackup>>(rows);
+            var tracker=new CloudBackupTracker();
+            tracker.Accept(ListEvent(operationId,rows));
+            tracker.Accept(Status(operationId,"Ended"));
+            return tracker.WaitForList(operationId,timeout,token);
+        }
         public Task WaitForCloudConfigurationSaveAsync(string operationId,TimeSpan timeout,CancellationToken token=default)
         {if(Mode=="wait-failure")throw new IOException("Outcome unknown");return Task.CompletedTask;}
         public Task<OperationResult> WaitForOperationAsync(string operationId,TimeSpan timeout,CancellationToken cancellationToken=default)=>throw new NotSupportedException();

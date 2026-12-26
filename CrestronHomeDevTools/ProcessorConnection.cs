@@ -17,6 +17,7 @@ public sealed class ProcessorConnection : IConfigurationConnection, ICloudBackup
 	private readonly HttpClient _http;
 	private readonly ClientWebSocket? _socket;
 	private readonly HomeApiConnectionOptions? _homeApiOptions;
+	internal string? RoomRemovalTarget => _http.BaseAddress is Uri address ? address.GetLeftPart (UriPartial.Authority) + "|" + _homeApiOptions?.CertificateSha256 : null;
 	private readonly CancellationTokenSource _lifetime = new ();
 	private readonly SemaphoreSlim _requests = new (1);
 	private readonly OperationTracker _operations = new ();
@@ -133,6 +134,13 @@ public sealed class ProcessorConnection : IConfigurationConnection, ICloudBackup
 		=> SendAsync<ProcessorLocation> (HttpMethod.Post, "v2/locations",
 			new { Name = name, Category = "Room", HiddenFromEndUserUIs = false, VoiceControlEnabled = true }, cancellationToken);
 
+	/// <inheritdoc />
+	public async Task DeleteRoomAsync (int roomId, CancellationToken cancellationToken = default)
+		{
+		if (roomId <= 0) throw new ArgumentOutOfRangeException (nameof (roomId));
+		await SendAsync<JsonElement?> (HttpMethod.Delete, $"v2/locations/{roomId}", null, cancellationToken).ConfigureAwait (false);
+		}
+
 	public Task<T?> ExecuteAsync<T> (int deviceId, string commandName, object? parameters = null, CancellationToken cancellationToken = default)
 		=> ExecuteResourceCommandAsync<T> ($"v2/Devices/{deviceId}", commandName, parameters, cancellationToken);
 
@@ -192,7 +200,8 @@ public sealed class ProcessorConnection : IConfigurationConnection, ICloudBackup
 			if (payload != null)
 				request.Content = new StringContent (JsonSerializer.Serialize (payload, JsonOptions), Encoding.UTF8, "application/json");
 			using var response = await _http.SendAsync (request, linked.Token).ConfigureAwait (false);
-			EnsureSuccess (response, method == HttpMethod.Post ? "Configuration command" : "Configuration read");
+			EnsureSuccess (response, method == HttpMethod.Get ? "Configuration read" : "Configuration command");
+			if (method == HttpMethod.Delete && (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)) return default;
 			await using var body = await response.Content.ReadAsStreamAsync (linked.Token).ConfigureAwait (false);
 			using var document = await JsonDocument.ParseAsync (body, cancellationToken: linked.Token).ConfigureAwait (false);
 			var root = document.RootElement;

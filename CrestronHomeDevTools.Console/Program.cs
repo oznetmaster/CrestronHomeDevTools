@@ -204,6 +204,12 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
               locations                List configured rooms and their IDs.
               room-create --name NAME
                                        Create or verify a Home room.
+              room-remove-preview --room ID --name NAME
+                                       Inspect room identity and dependencies (read-only).
+              room-remove --room ID --name NAME
+                                       Delete only an empty, unreferenced room after revalidation.
+                   --allow-cascade --confirm-cascade HASH --processor PROCESSOR
+                                       Explicitly allow the native cascade using the exact preview confirmation.
               ethernet-discover --address IPV4
                                        Find a native Ethernet device through the Home gateway.
               ethernet-commission --address IPV4 --model MODEL --name NAME --room ID
@@ -390,6 +396,8 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				"driver-readiness" => ["device", "model", "version"],
 				"devices" or "locations" or "processor-capabilities" or "stored-packages" => [],
 				"room-create" => ["name"],
+			"room-remove-preview" => ["room", "name"],
+			"room-remove" => ["room", "name", "confirm-cascade"],
 				"ethernet-discover" => ["address"],
 				"ethernet-commission" => ["address", "model", "name", "room", "device-user"],
 				"refresh" => ["receipt"],
@@ -422,8 +430,15 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				};
 		var options = new Dictionary<string, string> (StringComparer.Ordinal);
 		bool allowDowngrade = false;
+		bool allowCascade = false;
 		for (var index = 1; index < args.Length; index++)
 			{
+			if (args[index] == "--allow-cascade")
+				{
+				if (command != "room-remove" || allowCascade) throw new ArgumentException ("Unexpected or duplicate --allow-cascade.");
+				allowCascade = true;
+				continue;
+				}
 			if (args[index] is "--allow-downgrade" or "--restore-backup")
 				{
 				var flag = args[index][2..];
@@ -474,6 +489,22 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				}
 			}
 		if (command == "room-create") _ = Required ("name");
+		int removalRoom = 0;
+		string? cascadeConfirmation = null;
+		if (command is "room-remove-preview" or "room-remove")
+			{
+			if (!int.TryParse (Required ("room"), out removalRoom) || removalRoom <= 0)
+				throw new ArgumentException ("Room ID must be a positive integer.");
+			_ = Required ("name");
+			if (allowCascade)
+				{
+				_ = Required ("processor");
+				cascadeConfirmation = Required ("confirm-cascade");
+				if (!System.Text.RegularExpressions.Regex.IsMatch (cascadeConfirmation, @"\A[0-9A-F]{64}\z"))
+					throw new ArgumentException ("Use the exact CascadeConfirmation from a fresh preview on this processor.");
+				}
+			else if (options.ContainsKey ("confirm-cascade")) throw new ArgumentException ("--confirm-cascade requires --allow-cascade.");
+			}
 		var inspection = InspectionCommandOptions.Read (command, options);
 		var timeout = TimeSpan.FromSeconds (command == "reboot" ? 600 : 120);
 		if (options.TryGetValue ("timeout", out var timeoutText))
@@ -660,7 +691,7 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				}
 			}
 		if (command is "update-drivers" or "move" or "reboot" or "activate" or "remove" or "deploy" or "refresh" or "reload" or "update" or "configure-driver" or "commission-child" or "remove-created-child" or "compare-payload"
-			or "room-create" or "ethernet-discover" or "ethernet-commission")
+			or "room-create" or "room-remove" or "ethernet-discover" or "ethernet-commission")
 			{
 			var leaseFingerprint = Setting ("CRESTRON_HOME_SSH_FINGERPRINT", settings.SshFingerprint)
 				?? throw new ArgumentException ("This operation requires a verified SSH fingerprint for the shared lease. Run configure first.");
@@ -787,6 +818,12 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 				mutationSubmitted = true;
 				result = await client.CreateRoomAsync (Required ("name"), timeout, cancellation.Token);
 				break;
+			case "room-remove-preview":
+				result = await client.PreviewRoomRemovalAsync (removalRoom, Required ("name"), timeout, cancellation.Token);
+				break;
+			case "room-remove":
+				result = await client.RemoveRoomCoreAsync (removalRoom, Required ("name"), timeout, cancellation.Token, cascadeConfirmation, () => mutationSubmitted = true);
+				break;
 			case "ethernet-discover":
 				mutationSubmitted = true;
 				result = await client.DiscoverNativeEthernetDeviceAsync (ethernetAddress!, timeout, cancellation.Token);
@@ -907,6 +944,7 @@ static async Task<int> RunAsync (string[] args, bool interactive = false)
 		if (command == "ethernet-discover" && result == null) return 1;
 		if (result is NativeEthernetCommissioningResult commissioning && commissioning.Status != "Success") return 1;
 		if (result is DriverReadinessReport readiness) return readiness.Ready ? 0 : 1;
+		if (result is RoomRemovalPreview removal) return removal.Complete ? 0 : 1;
 		if (result is ManagedDeviceResult { State: "ConfigurationRequired" })
 			return 3;
 		if (result is DriverRefreshReceipt importReceipt)

@@ -127,6 +127,7 @@ Authenticated request paths used by this implementation are:
 | GET | `v2/login` | Validate the session and accept a refreshed key header |
 | GET | `v2/Devices` | Device inventory |
 | GET | `v2/Locations` | Configured locations; array of objects including numeric `Id`, `Name` and `Category` |
+| DELETE | `v2/locations/{roomId}` | Native room deletion (can cascade into configuration); use the guarded room-removal workflow |
 | GET | `v2/Devices/{deviceId}` | One device, including commands and properties |
 | POST | `v2/Devices/{deviceId}/Command` | Execute a named capability command |
 

@@ -93,82 +93,12 @@ public static class LiveConfigurationCapture
         }
         try
         {
-            var devices=await Save("v2/Devices").ConfigureAwait(false);
-            if(devices.ValueKind!=JsonValueKind.Object || !devices.TryGetProperty(identity.ProcessorId.ToString(System.Globalization.CultureInfo.InvariantCulture),out var processor)
-                || processor.GetProperty("Model").GetString()!=identity.Model)
-                throw new InvalidDataException("The capture processor identity does not match the inventory.");
-            var locations=await Save("v2/Locations").ConfigureAwait(false);
-            var scenes=await Save("v2/Scenes").ConfigureAwait(false);
-            await Save("v2/Groups").ConfigureAwait(false);
-            var quickActions=await Save("v2/QuickActions").ConfigureAwait(false);
-            await Save("v2/Media").ConfigureAwait(false);
-            var programmingCommands=await Save("v2/Programming").ConfigureAwait(false);
-            if(programmingCommands.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programming command metadata is unavailable.");
-            var advertised=programmingCommands.EnumerateArray().Select(x=>x.GetString()).ToHashSet(StringComparer.Ordinal);
-            async Task<JsonElement> Programming(string command,object parameters)
+            var devices=await ReadGraphAsync(Save, devices =>
             {
-                string name="cp.programming:"+command;
-                if(!advertised.Contains(name))throw new InvalidDataException("A required programming query is unavailable.");
-                return await Save("v2/Programming",name,parameters).ConfigureAwait(false);
-            }
-            if(scenes.ValueKind!=JsonValueKind.Object || locations.ValueKind!=JsonValueKind.Array || quickActions.ValueKind!=JsonValueKind.Array)
-                throw new InvalidDataException("Configuration resource shape is unsupported.");
-            foreach(var collection in scenes.EnumerateObject().Where(p=>p.Value.ValueKind==JsonValueKind.Array))
-                foreach(var scene in collection.Value.EnumerateArray())
-                {
-                    int id=scene.GetProperty("Id").GetInt32();
-                    var commands=scene.GetProperty("Commands").EnumerateArray().Select(x=>x.GetString()).ToHashSet(StringComparer.Ordinal);
-                    foreach(string query in new[]{"cp.scene:getCurrentTargets","cp.scene:getSceneDetails"})
-                        if(commands.Contains(query))await Save("v2/Scenes/"+id,query,new{}).ConfigureAwait(false);
-                        else if(query.EndsWith("getCurrentTargets",StringComparison.Ordinal))throw new InvalidDataException("Scene targets cannot be captured.");
-                }
-            var entities=new Dictionary<string,JsonElement>(StringComparer.Ordinal);
-            // Home's location 0 query includes system-wide and unlocated entities (including
-            // platform wrappers). Room-only enumeration misses their incoming references.
-            foreach(int locationId in locations.EnumerateArray().Select(x=>x.GetProperty("Id").GetInt32()).Prepend(0).Distinct())
-            {
-                var found=await Programming("getProgrammableEntitiesWithEvents",new{locationId}).ConfigureAwait(false);
-                if(found.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programmable entities could not be enumerated.");
-                foreach(var entity in found.EnumerateArray())
-                {
-                    string key=EntityKey(entity);
-                    if(entities.TryGetValue(key,out var prior) && !JsonElement.DeepEquals(prior,entity))throw new InvalidDataException("Conflicting programmable entity records.");
-                    entities[key]=entity;
-                }
-            }
-            if(entities.Count>2048)throw new InvalidDataException("Too many programmable entities.");
-            foreach(var batch in entities.Values.Chunk(32))
-            {
-                var groups=await Programming("getProgrammableEvents",new{programmableEntities=batch}).ConfigureAwait(false);
-                if(groups.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programmable events could not be read.");
-                var received=new HashSet<string>(StringComparer.Ordinal);
-                foreach(var group in groups.EnumerateArray())
-                {
-                    var entity=group.GetProperty("Entity"); string key=EntityKey(entity);
-                    if(!batch.Any(e=>EntityKey(e)==key)||!received.Add(key))throw new InvalidDataException("Unexpected programmable event owner.");
-                    foreach(var eventInfo in group.GetProperty("Events").EnumerateArray())
-                    {
-                        var parameters=new{programmableEntity=entity,eventInfo};
-                        var mode=await Programming("getMode",parameters).ConfigureAwait(false);
-                        string type=mode.GetProperty("Type").GetString()??throw new InvalidDataException("Programming mode is missing.");
-                        if(type=="None")continue;
-                        await Programming("getAvailableModes",parameters).ConfigureAwait(false);
-                        var triggers=await Programming("getModeTriggers",parameters).ConfigureAwait(false);
-                        await Programming("getModeSupportedGestures",parameters).ConfigureAwait(false);
-                        await Programming("getModeOptions",parameters).ConfigureAwait(false);
-                        if(triggers.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programmed event trigger layout is unsupported.");
-                        foreach(var trigger in triggers.EnumerateArray())
-                        {
-                            var triggerParameters=new{programmableEntity=entity,eventInfo,trigger};
-                            await Programming(type=="Sequence"?"getSequenceProgrammingBlock":"getModeActionItems",triggerParameters).ConfigureAwait(false);
-                            // Copy DTOs preserve mode options and opaque serialized sequence
-                            // structure required by Home's paste API; summaries are insufficient.
-                            await Programming("copyProgramming",new{sourceEntity=entity,sourceEvent=eventInfo,sourceGesture=trigger}).ConfigureAwait(false);
-                        }
-                    }
-                }
-                if(received.Count!=batch.Length)throw new InvalidDataException("A programmable entity's events were omitted.");
-            }
+                if(devices.ValueKind!=JsonValueKind.Object || !devices.TryGetProperty(identity.ProcessorId.ToString(System.Globalization.CultureInfo.InvariantCulture),out var processor)
+                    || processor.GetProperty("Model").GetString()!=identity.Model)
+                    throw new InvalidDataException("The capture processor identity does not match the inventory.");
+            }).ConfigureAwait(false);
             // A snapshot is not a transaction. Detect structural edits during collection;
             // callers must revalidate the saved graph again immediately before removal.
             var after=await client.GetConfigurationResourceAsync("v2/Devices",token).ConfigureAwait(false);
@@ -192,6 +122,87 @@ public static class LiveConfigurationCapture
         }
     }
 
+    internal delegate Task<JsonElement> GraphReader(string resource,string? command=null,object? parameters=null);
+
+    internal static async Task<JsonElement> ReadGraphAsync(GraphReader Save,Action<JsonElement>? validateDevices=null)
+    {
+        var devices=await Save("v2/Devices").ConfigureAwait(false);
+        validateDevices?.Invoke(devices);
+        var locations=await Save("v2/Locations").ConfigureAwait(false);
+        var scenes=await Save("v2/Scenes").ConfigureAwait(false);
+        await Save("v2/Groups").ConfigureAwait(false);
+        var quickActions=await Save("v2/QuickActions").ConfigureAwait(false);
+        await Save("v2/Media").ConfigureAwait(false);
+        var programmingCommands=await Save("v2/Programming").ConfigureAwait(false);
+        if(programmingCommands.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programming command metadata is unavailable.");
+        var advertised=programmingCommands.EnumerateArray().Select(x=>x.GetString()).ToHashSet(StringComparer.Ordinal);
+        async Task<JsonElement> Programming(string command,object parameters)
+        {
+            string name="cp.programming:"+command;
+            if(!advertised.Contains(name))throw new InvalidDataException("A required programming query is unavailable.");
+            return await Save("v2/Programming",name,parameters).ConfigureAwait(false);
+        }
+        if(scenes.ValueKind!=JsonValueKind.Object || locations.ValueKind!=JsonValueKind.Array || quickActions.ValueKind!=JsonValueKind.Array)
+            throw new InvalidDataException("Configuration resource shape is unsupported.");
+        foreach(var collection in scenes.EnumerateObject().Where(p=>p.Value.ValueKind==JsonValueKind.Array))
+            foreach(var scene in collection.Value.EnumerateArray())
+            {
+                int id=scene.GetProperty("Id").GetInt32();
+                var commands=scene.GetProperty("Commands").EnumerateArray().Select(x=>x.GetString()).ToHashSet(StringComparer.Ordinal);
+                foreach(string query in new[]{"cp.scene:getCurrentTargets","cp.scene:getSceneDetails"})
+                    if(commands.Contains(query))await Save("v2/Scenes/"+id,query,new{}).ConfigureAwait(false);
+                    else if(query.EndsWith("getCurrentTargets",StringComparison.Ordinal))throw new InvalidDataException("Scene targets cannot be captured.");
+            }
+        var entities=new Dictionary<string,JsonElement>(StringComparer.Ordinal);
+        // Home's location 0 query includes system-wide and unlocated entities (including
+        // platform wrappers). Room-only enumeration misses their incoming references.
+        foreach(int locationId in locations.EnumerateArray().Select(x=>x.GetProperty("Id").GetInt32()).Prepend(0).Distinct())
+        {
+            var found=await Programming("getProgrammableEntitiesWithEvents",new{locationId}).ConfigureAwait(false);
+            if(found.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programmable entities could not be enumerated.");
+            foreach(var entity in found.EnumerateArray())
+            {
+                string key=EntityKey(entity);
+                if(entities.TryGetValue(key,out var prior) && !JsonElement.DeepEquals(prior,entity))throw new InvalidDataException("Conflicting programmable entity records.");
+                entities[key]=entity;
+            }
+        }
+        if(entities.Count>2048)throw new InvalidDataException("Too many programmable entities.");
+        foreach(var batch in entities.Values.Chunk(32))
+        {
+            var groups=await Programming("getProgrammableEvents",new{programmableEntities=batch}).ConfigureAwait(false);
+            if(groups.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programmable events could not be read.");
+            var received=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var group in groups.EnumerateArray())
+            {
+                var entity=group.GetProperty("Entity"); string key=EntityKey(entity);
+                if(!batch.Any(e=>EntityKey(e)==key)||!received.Add(key))throw new InvalidDataException("Unexpected programmable event owner.");
+                foreach(var eventInfo in group.GetProperty("Events").EnumerateArray())
+                {
+                    var parameters=new{programmableEntity=entity,eventInfo};
+                    var mode=await Programming("getMode",parameters).ConfigureAwait(false);
+                    string type=mode.GetProperty("Type").GetString()??throw new InvalidDataException("Programming mode is missing.");
+                    if(type=="None")continue;
+                    await Programming("getAvailableModes",parameters).ConfigureAwait(false);
+                    var triggers=await Programming("getModeTriggers",parameters).ConfigureAwait(false);
+                    await Programming("getModeSupportedGestures",parameters).ConfigureAwait(false);
+                    await Programming("getModeOptions",parameters).ConfigureAwait(false);
+                    if(triggers.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("Programmed event trigger layout is unsupported.");
+                    foreach(var trigger in triggers.EnumerateArray())
+                    {
+                        var triggerParameters=new{programmableEntity=entity,eventInfo,trigger};
+                        await Programming(type=="Sequence"?"getSequenceProgrammingBlock":"getModeActionItems",triggerParameters).ConfigureAwait(false);
+                        // Copy DTOs preserve mode options and opaque serialized sequence
+                        // structure required by Home's paste API; summaries are insufficient.
+                        await Programming("copyProgramming",new{sourceEntity=entity,sourceEvent=eventInfo,sourceGesture=trigger}).ConfigureAwait(false);
+                    }
+                }
+            }
+            if(received.Count!=batch.Length)throw new InvalidDataException("A programmable entity's events were omitted.");
+        }
+        return devices;
+    }
+
     internal static string EntityKey(JsonElement entity)=>string.Join("|",new[]{"EntityType","Id","ComponentId","ParentComponentId"}.Select(k=>entity.TryGetProperty(k,out var v)?v.GetRawText():"<absent>"));
-    private static string[] DeviceStructure(JsonElement inventory)=>inventory.EnumerateObject().Select(p=>string.Join("|",new[]{"Id","Name","Model","ParentDeviceId","LocationId"}.Select(k=>p.Value.TryGetProperty(k,out var value)?value.GetRawText():"<absent>"))).Order(StringComparer.Ordinal).ToArray();
+    internal static string[] DeviceStructure(JsonElement inventory)=>inventory.EnumerateObject().Select(p=>string.Join("|",new[]{"Id","Name","Model","ParentDeviceId","LocationId"}.Select(k=>p.Value.TryGetProperty(k,out var value)?value.GetRawText():"<absent>"))).Order(StringComparer.Ordinal).ToArray();
 }

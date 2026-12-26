@@ -66,7 +66,8 @@ internal sealed class CloudBackupTracker
     private static IReadOnlyList<CloudConfigurationBackup> ParseList(JsonElement value)
     {
         if(value.ValueKind!=JsonValueKind.Array||value.GetArrayLength()>2048)throw new InvalidDataException();
-        var list=new List<CloudConfigurationBackup>();var identities=new HashSet<(string,string)>();
+        var list=new List<CloudConfigurationBackup>();
+        var identities=new Dictionary<(string,string),CloudConfigurationBackup>();
         foreach(var entry in value.EnumerateArray())
         {
             string? Text(string key,bool required=false)
@@ -78,7 +79,14 @@ internal sealed class CloudBackupTracker
                 if(text.Length>2048||required&&text.Length==0)throw new InvalidDataException();return text;
             }
             var item=new CloudConfigurationBackup(Text("ConfigurationId",true)!,Text("Filename",true)!,Text("Date"),Text("Version"),Text("VerifiedStatus"),Text("Type"));
-            if(!identities.Add((item.ConfigurationId,item.Filename)))throw new InvalidDataException();list.Add(item);
+            var identity=(item.ConfigurationId,item.Filename);
+            if(identities.TryGetValue(identity,out var existing))
+            {
+                if(existing!=item)throw new InvalidDataException();
+                continue;
+            }
+            identities.Add(identity,item);
+            list.Add(item);
         }
         return list.AsReadOnly();
     }

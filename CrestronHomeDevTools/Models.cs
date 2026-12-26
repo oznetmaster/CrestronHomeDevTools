@@ -143,6 +143,8 @@ public interface IConfigurationConnection : IAsyncDisposable
 	{
 	/// <summary>Creates a normal room using the Home Locations resource.</summary>
 	Task<ProcessorLocation?> PostRoomAsync (string name, CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection does not support room creation.");
+	/// <summary>Deletes one Home location. Use ConfigurationClient.RemoveRoomAsync for dependency and identity checks.</summary>
+	Task DeleteRoomAsync (int roomId, CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection does not support room deletion.");
 	Task<T?> ExecuteResourceCommandAsync<T> (string resourcePath, string commandName, object? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection does not support configuration-resource commands.");
 	Task<DriverSwapResult> WaitForDriverSwapAsync (string operationId, string driverId, TimeSpan timeout, CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection cannot confirm driver swap completion.");
 	Task WaitForDisconnectAsync (CancellationToken cancellationToken = default) => throw new NotSupportedException ("This connection cannot observe processor restarts.");
