@@ -15,7 +15,8 @@ internal static class CredentialSetupCommand
 			{
 			output.WriteLine ("""
             credentials create [--store DIRECTORY] [--service-reader WINDOWS_SID]
-              Create a private encrypted store. A service reader explicitly grants access to that account.
+              Create a private encrypted store using Windows DPAPI or the current user's macOS Keychain.
+              Windows service-reader mode, signatures and provisioning are Windows-only.
             credentials configure --name NAME --kind Processor|Windows|Smtp|Uploader|GitHub|HomeApi|CrestronDevice [--store DIRECTORY] [--replace true]
               Prompt privately for a login and endpoint. No connection or email is made.
             credentials import --name NAME [--store DIRECTORY] [--replace true]
@@ -25,7 +26,7 @@ internal static class CredentialSetupCommand
             credentials list [--store DIRECTORY]
               List saved entry names only.
             credentials verify --name NAME [--store DIRECTORY]
-              Verify decryption under this Windows identity without displaying values or making a connection.
+              Verify readability for the current account without displaying values or making a connection.
             credentials provision --name NAME --target-store DIRECTORY [--store DIRECTORY] [--replace true]
               Copy only that entry into an existing local service store; no remote transfer.
             credentials provision-remote --name NAME --destination PRIVATE_JSON --windows-entry NAME [--store DIRECTORY]
@@ -39,14 +40,14 @@ internal static class CredentialSetupCommand
 			}
 		try
 			{
-			if (!OperatingSystem.IsWindows ())
-				throw new PlatformNotSupportedException ("Encrypted stores require Windows.");
+			if (!OperatingSystem.IsWindows () && !OperatingSystem.IsMacOS ())
+				throw new PlatformNotSupportedException ("Encrypted stores require Windows or macOS.");
 			var options = new Dictionary<string, string> (StringComparer.Ordinal);
 			for (int i = 1; i < args.Length; i += 2)
 				if (i + 1 >= args.Length || args[i] is not ("--store" or "--service-reader" or "--name" or "--kind" or "--replace" or "--file" or "--target-store" or "--destination" or "--windows-entry") || !options.TryAdd (args[i], args[i + 1]))
 					throw new ArgumentException ("Invalid credential setup options.");
 			string Required (string key) => options.GetValueOrDefault (key) ?? throw new ArgumentException ($"Missing {key}.");
-			string directory = options.GetValueOrDefault ("--store", DevToolsPrivateStore.DefaultDirectory);
+			string directory = options.GetValueOrDefault ("--store", NamedCredentialStore.DefaultDirectory);
 			bool replace = options.GetValueOrDefault ("--replace", "false") switch
 				{
 					"true" => true,
@@ -55,11 +56,11 @@ internal static class CredentialSetupCommand
 					};
 			if (args[0] == "create")
 				{
-				_ = DevToolsPrivateStore.Create (directory, options.GetValueOrDefault ("--service-reader"));
+				_ = NamedCredentialStore.Create (directory, options.GetValueOrDefault ("--service-reader"));
 				output.WriteLine ("Created encrypted private store. No credentials collected and no operation authorized.");
 				return 0;
 				}
-			var store = DevToolsPrivateStore.Open (directory);
+			var store = NamedCredentialStore.Open (directory);
 			if (args[0] == "list")
 				{
 				output.WriteLine (JsonSerializer.Serialize (store.ListNames ()));
@@ -70,7 +71,7 @@ internal static class CredentialSetupCommand
 				{
 				case "verify":
 					store.VerifyReadable (name);
-					output.WriteLine ("Private entry is readable by the current Windows identity. No values displayed or connection made.");
+					output.WriteLine ("Private entry is readable by the current account. No values displayed or connection made.");
 					return 0;
 				case "configure":
 					if (Console.IsInputRedirected)
@@ -113,20 +114,23 @@ internal static class CredentialSetupCommand
 						break;
 						}
 				case "signature":
+					if (!OperatingSystem.IsWindows ()) throw new PlatformNotSupportedException ("Signature stores require Windows.");
 					string file = Required ("--file");
 					if (new FileInfo (file).Length > 8388608)
 						throw new ArgumentException ("Signature image exceeds its size limit.");
 					byte[] image = File.ReadAllBytes (file);
 					try
 						{
-						store.SaveSignature (name, image, Path.GetExtension (file), replace);
+						((DevToolsPrivateStore)store).SaveSignature (name, image, Path.GetExtension (file), replace);
 						}
 					finally { CryptographicOperations.ZeroMemory (image); }
 					break;
 				case "provision":
-					store.Provision (name, DevToolsPrivateStore.Open (Required ("--target-store")), replace: replace);
+					if (!OperatingSystem.IsWindows ()) throw new PlatformNotSupportedException ("Provisioning requires Windows.");
+					((DevToolsPrivateStore)store).Provision (name, DevToolsPrivateStore.Open (Required ("--target-store")), replace: replace);
 					break;
 				case "provision-remote":
+					if (!OperatingSystem.IsWindows ()) throw new PlatformNotSupportedException ("Remote provisioning requires Windows.");
 					using (var destinationFile = File.OpenRead (Required ("--destination")))
 						{
 						if (destinationFile.Length > 65536)
@@ -136,13 +140,14 @@ internal static class CredentialSetupCommand
 						var login = store.LoadCredential (Required ("--windows-entry"), DevToolsCredentialPurpose.Windows, destination.Host);
 						if (login.Port != destination.Port || login.SshFingerprint != destination.SshFingerprint)
 							throw new InvalidDataException ("Saved Windows trust does not match the destination.");
-						await store.ProvisionRemoteAsync (name, destination, new System.Net.NetworkCredential (login.UserName, login.Password));
+						await ((DevToolsPrivateStore)store).ProvisionRemoteAsync (name, destination, new System.Net.NetworkCredential (login.UserName, login.Password));
 						}
 					break;
 				case "receive":
+					if (!OperatingSystem.IsWindows ()) throw new PlatformNotSupportedException ("Remote provisioning requires Windows.");
 					if (!Console.IsInputRedirected)
 						throw new ArgumentException ("Receive requires protected standard input.");
-					await store.ReceiveAsync (name, Console.OpenStandardInput (), replace);
+					await ((DevToolsPrivateStore)store).ReceiveAsync (name, Console.OpenStandardInput (), replace);
 					output.WriteLine ("private-entry-imported");
 					return 0;
 				case "remove":

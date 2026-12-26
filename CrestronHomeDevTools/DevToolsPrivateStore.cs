@@ -27,7 +27,7 @@ public sealed record DevToolsStoredCredential (
 
 /// <summary>Windows-encrypted, named private inputs. Saving an entry grants no operation or signing approval.</summary>
 [SupportedOSPlatform ("windows")]
-public sealed partial class DevToolsPrivateStore
+public sealed partial class DevToolsPrivateStore : INamedCredentialStore
 	{
 	private sealed record Settings (int SchemaVersion, bool MachineScope, string OwnerSid, string? ReaderSid);
 	private sealed record Entry (int SchemaVersion, string Name, DevToolsStoredCredential? Credential, byte[]? Signature, string? Extension);
@@ -38,7 +38,7 @@ public sealed partial class DevToolsPrivateStore
 		{
 		get;
 		}
-	public static string DefaultDirectory => Path.Combine (Environment.GetFolderPath (Environment.SpecialFolder.LocalApplicationData), "CrestronHomeDevTools", "PrivateStore");
+	public static string DefaultDirectory => NamedCredentialStore.DefaultDirectory;
 	private DevToolsPrivateStore (string directory, Settings settings)
 		{
 		DirectoryPath = Path.GetFullPath (directory);
@@ -98,30 +98,14 @@ public sealed partial class DevToolsPrivateStore
 
 	public void SaveCredential (string name, DevToolsStoredCredential credential, bool replace = false)
 		{
-		ArgumentNullException.ThrowIfNull (credential);
-		if (!Enum.IsDefined (credential.Purpose) || string.IsNullOrWhiteSpace (credential.Host) || string.IsNullOrWhiteSpace (credential.UserName) || string.IsNullOrEmpty (credential.Password))
-			throw new ArgumentException ("A credential needs a purpose, endpoint, username and password.");
-		if (credential.Port is < 1 or > 65535)
-			throw new ArgumentException ("Invalid endpoint port.");
-		if (credential.Purpose == DevToolsCredentialPurpose.HomeApi)
-			{
-			HomeApiClient.ValidateToken (credential.Password);
-			if (Uri.CheckHostName (credential.Host) == UriHostNameType.Unknown || credential.Port == null ||
-				ProcessorConnection.NormalizePin (credential.CertificateSha256) == null)
-				throw new ArgumentException ("Home Web API credentials need a valid hostname, HTTPS port and verified certificate pin.");
-			}
-		if (credential.Purpose == DevToolsCredentialPurpose.CrestronDevice &&
-			(Uri.CheckHostName (credential.Host) == UriHostNameType.Unknown || credential.Port == null || string.IsNullOrWhiteSpace (credential.SshFingerprint)))
-			throw new ArgumentException ("Crestron device credentials need a valid host, SSH port and verified SSH host key fingerprint.");
+		NamedCredentialStore.ValidateCredential (credential);
 		Save (name, new (1, name, credential, null, null), replace);
 		}
 
 	public DevToolsStoredCredential LoadCredential (string name, DevToolsCredentialPurpose purpose, string expectedHost)
 		{
 		var entry = Load (name);
-		if (entry.Credential == null || entry.Credential.Purpose != purpose || !string.Equals (entry.Credential.Host, expectedHost, StringComparison.OrdinalIgnoreCase))
-			throw new InvalidOperationException ("The saved credential does not match the requested purpose and endpoint.");
-		return entry.Credential;
+		return NamedCredentialStore.MatchCredential (entry.Credential, purpose, expectedHost);
 		}
 
 	/// <summary>Store a private signature image without applying it to any document.</summary>
@@ -162,8 +146,7 @@ public sealed partial class DevToolsPrivateStore
 
 	private string GetPath (string name)
 		{
-		if (string.IsNullOrEmpty (name) || name.Length > 64 || !name.All (c => char.IsAsciiLetterOrDigit (c) || c is '-' or '_'))
-			throw new ArgumentException ("Entry names must contain 1-64 letters, digits, hyphens or underscores.");
+		NamedCredentialStore.ValidateName (name);
 		return Path.Combine (DirectoryPath, name + ".private");
 		}
 

@@ -82,7 +82,6 @@ internal static class DeviceStatusCommand
 				"processor" => DevToolsCredentialPurpose.Processor,
 				_ => throw new ArgumentException ("Use device or processor authentication.")
 				};
-			if (!OperatingSystem.IsWindows ()) throw new PlatformNotSupportedException ("Named encrypted credentials require Windows.");
 			var bindings = DevToolsCredentialBindings.Read (bindingsPath);
 			var credential = bindings.Resolve (purpose, host);
 			int boundPort = purpose == DevToolsCredentialPurpose.Processor ? 22 : credential.Port ?? throw new InvalidOperationException ("Missing device SSH port.");
@@ -130,7 +129,6 @@ internal static class DeviceStatusCommand
 		if (Uri.CheckHostName (host) == UriHostNameType.Unknown || !Path.IsPathFullyQualified (bindingsPath) ||
 			!int.TryParse (Required ("--device"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int deviceId))
 			throw new ArgumentException ("Provide a valid processor address, numeric installed device ID and absolute credential bindings path.");
-		if (!OperatingSystem.IsWindows ()) throw new PlatformNotSupportedException ("Named encrypted credentials require Windows.");
 		var credential = DevToolsCredentialBindings.Read (bindingsPath).Resolve (DevToolsCredentialPurpose.Processor, host);
 		int port = Number ("--https-port", 1, 65535, credential.Port ?? 443);
 		if (port != (credential.Port ?? 443) || string.IsNullOrWhiteSpace (credential.CertificateSha256))

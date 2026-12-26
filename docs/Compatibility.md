@@ -8,7 +8,7 @@ The library and console target .NET 10. There is no net472 build and no requirem
 
 The library depends on SSH.NET for SFTP and SSH console access. The console additionally uses Microsoft ProtectedData for Windows DPAPI profiles. Neither runtime project references the Crestron SDK, a Configure Pro executable, proprietary protocol source or the NUnit runner. In particular, the desktop `Newtonsoft.Json.Compact.dll` required by some driver SDK test harnesses is not a DevTools dependency.
 
-Profile persistence is Windows-only. Environment/private-file credentials are available without DPAPI; management operations on other desktop operating systems have not received the same hardware validation. Read [third-party notices](../THIRD-PARTY-NOTICES.md).
+Encrypted submission profiles remain Windows-only. Named credentials support Windows DPAPI and the macOS current-user Keychain. Environment/private-file credentials are available without DPAPI; management operations on other desktop operating systems have not received the same hardware validation. Read [private inputs](PrivateInputs.md) and [third-party notices](../THIRD-PARTY-NOTICES.md).
 
 ## Network and trust
 

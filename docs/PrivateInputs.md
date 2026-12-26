@@ -1,4 +1,4 @@
-# Reusable private inputs on Windows
+# Reusable private inputs
 
 The `credentials` commands and `DevToolsPrivateStore` API collect private inputs once and let supported commands refer to them by name. These additions require DevTools 1.17.0 or later.
 
@@ -32,6 +32,34 @@ Save the following *references*, using the actual absolute store path, in a priv
 ```
 
 The bindings contain entry names, not passwords. Keep them private because their paths can identify your account and environment.
+
+### Personal credential stores on macOS
+
+The same named credential commands work from the macOS .NET 10 console. Run them under the logged-in user whose Keychain will own the entries.
+
+```bash
+dotnet CrestronHomeDevTools.Console.dll credentials create
+dotnet CrestronHomeDevTools.Console.dll credentials configure --name home --kind Processor
+dotnet CrestronHomeDevTools.Console.dll credentials configure --name office-panel --kind CrestronDevice
+dotnet CrestronHomeDevTools.Console.dll credentials verify --name home
+dotnet CrestronHomeDevTools.Console.dll credentials list
+```
+
+The default directory is `~/Library/Application Support/CrestronHomeDevTools/PrivateStore`. It contains an owner-only `store.json` with a random store identifier. The full credential records, including endpoint and verified pins, are generic password items in the current user's default Keychain. Each store identifier isolates its named entries. The native Security framework receives credentials in process memory, and no credential is placed in a command argument or stored in the directory. Use `credentials remove --name NAME` to remove an individual Keychain item before removing an unused store directory. Moving the metadata by itself does not transfer credentials to a different account or Mac.
+
+Use the same bindings format and an absolute macOS path, for example:
+
+```json
+{
+  "storeDirectory": "/Users/developer/Library/Application Support/CrestronHomeDevTools/PrivateStore",
+  "processor": "home",
+  "crestronDevice": "office-panel"
+}
+```
+
+`credentials configure` prompts for the verified HTTPS certificate and SSH keys where applicable. `credentials import` accepts protected input on stdin. `credentials list` returns entry names only, `credentials verify` checks readability without a network connection, and replacement requires `--replace true`. The Keychain must be accessible to the current user; macOS may prompt for Keychain access on first use or after changing the application's identity. Service-reader stores, remote provisioning, signature images, and encrypted submission profiles remain Windows operations. This store does not use an iCloud-synchronized or System Keychain item, and no fallback to plaintext or another account is provided. Linux does not currently support named encrypted credentials.
+
+The public `MacKeychainCredentialStore` API provides create, open, save, load, list, verify and remove operations. The existing `DevToolsCredentialBindings.Resolve` API selects the platform's named store and continues to validate purpose, host, port and sender. The same certificate and SSH trust checks apply at the connection boundary. For an actual Mac validation, run `dotnet test CrestronHomeDevTools.Tests/CrestronHomeDevTools.Tests.csproj -c Release --filter FullyQualifiedName~NamedCredentialStoreTests` from the source checkout under an unlocked user Keychain. The test uses synthetic credentials and removes its isolated entries.
 
 ### Dedicated Home Web API token
 

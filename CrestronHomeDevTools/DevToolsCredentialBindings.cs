@@ -36,7 +36,6 @@ public sealed record DevToolsCredentialBindings (string StoreDirectory, string? 
 		return value;
 		}
 
-	[SupportedOSPlatform ("windows")]
 	public DevToolsStoredCredential Resolve (DevToolsCredentialPurpose purpose, string expectedHost, int? expectedPort = null, string? expectedSender = null)
 		{
 		string? name = purpose switch
@@ -52,7 +51,7 @@ public sealed record DevToolsCredentialBindings (string StoreDirectory, string? 
 				};
 		if (string.IsNullOrWhiteSpace (name))
 			throw new InvalidOperationException ($"Configure a named {purpose} entry before this operation.");
-		var credential = DevToolsPrivateStore.Open (StoreDirectory).LoadCredential (name, purpose, expectedHost);
+		var credential = NamedCredentialStore.Open (StoreDirectory).LoadCredential (name, purpose, expectedHost);
 		if (expectedPort != null && credential.Port != expectedPort || expectedSender != null && !string.Equals (credential.Sender, expectedSender, StringComparison.OrdinalIgnoreCase))
 			throw new InvalidOperationException ("Saved credentials do not match the selected port or sender.");
 		return credential;

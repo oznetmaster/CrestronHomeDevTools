@@ -7,8 +7,6 @@ internal static class ProcessorCredentialSettings
 	{
 	internal static ConsoleSettings Resolve (string bindingsPath, string host, ConsoleSettings settings)
 		{
-		if (!OperatingSystem.IsWindows ())
-			throw new PlatformNotSupportedException ("Named encrypted credentials require Windows.");
 		if (settings.UserName != null || settings.Password != null || settings.CertificateSha256 != null || settings.SshFingerprint != null)
 			throw new ArgumentException ("With named credentials, connection settings may contain only the target and ports; keep login and trust in the private store.");
 		var credential = DevToolsCredentialBindings.Read (bindingsPath).Resolve (DevToolsCredentialPurpose.Processor, host);

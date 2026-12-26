@@ -80,8 +80,6 @@ internal static class HomeApiCommand
 				_ => throw new ArgumentException ("Home Web API power state must be on or off.")
 				} : default;
 
-			if (!OperatingSystem.IsWindows ())
-				throw new PlatformNotSupportedException ("Named encrypted Home Web API credentials require Windows.");
 			var bindings = DevToolsCredentialBindings.Read (bindingsPath);
 			if (auth == "processor")
 				{
