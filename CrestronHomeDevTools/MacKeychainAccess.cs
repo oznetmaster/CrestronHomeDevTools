@@ -12,7 +12,7 @@ namespace CrestronHomeDevTools;
 internal sealed class MacKeychainAccess : IDisposable
 	{
 	internal const int MaximumBytes = 65536;
-	private const int ItemNotFound = -25300, DuplicateItem = -25299;
+	private const int ItemNotFound = -25300, DuplicateItem = -25299, InteractionNotAllowed = -25308;
 	private const uint Utf8 = 0x08000100;
 	private const string Security = "/System/Library/Frameworks/Security.framework/Security";
 	private const string Core = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
@@ -133,6 +133,7 @@ internal sealed class MacKeychainAccess : IDisposable
 		if (status == 0) return;
 		if (status == ItemNotFound) throw new FileNotFoundException ("The named Keychain entry was not found.");
 		if (status == DuplicateItem) throw new IOException ("The entry exists. Explicit replacement is required.");
+		if (status == InteractionNotAllowed) throw new UnauthorizedAccessException ("The current user's Keychain requires interaction (OSStatus -25308). Use an interactive session with an accessible Keychain.");
 		throw new UnauthorizedAccessException ($"The current user's Keychain operation failed (OSStatus {status}).");
 		}
 
