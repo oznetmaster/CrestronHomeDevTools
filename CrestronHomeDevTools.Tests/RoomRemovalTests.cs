@@ -103,6 +103,19 @@ public sealed class RoomRemovalTests
 		}
 
 	[Test]
+	public async Task StringIdentifiedSceneTargetIsReportedWithoutBlockingDiscovery ()
+		{
+		using var home = new Home { Dependency = "Scene", StringSceneTarget = true };
+		await using var connection = Connect (home);
+		var client = new ConfigurationClient (connection);
+		var preview = await client.PreviewRoomRemovalAsync (101, "Bench", Timeout);
+		Assert.That (preview.Complete, Is.True);
+		Assert.That (preview.Dependencies.Any (item => item.Kind == "Scene" && item.ReferenceId == "target-a"), Is.True);
+		Assert.That (preview.CanRemove, Is.False);
+		Assert.That (preview.CanCascade, Is.True);
+		}
+
+	[Test]
 	public async Task UncertainResponseWithRoomStillPresentIsNotRetried ()
 		{
 		using var home = new Home { LoseReply = true, DoNotRemove = true };
@@ -156,7 +169,7 @@ public sealed class RoomRemovalTests
 	private sealed class Home : HttpMessageHandler
 		{
 		public string? Dependency;
-		public bool MissingGroups, ChangeOccupancy, ExtraDevice, LoseReply, RemoveUnrelated, IncomingDeviceReference, DoNotRemove;
+		public bool MissingGroups, ChangeOccupancy, ExtraDevice, LoseReply, RemoveUnrelated, IncomingDeviceReference, DoNotRemove, StringSceneTarget;
 		private bool _removed;
 		private int _deviceReads;
 		public List<string> Deletes { get; } = [];
@@ -184,7 +197,7 @@ public sealed class RoomRemovalTests
 				string name = command.RootElement.GetProperty ("CommandName").GetString ()!;
 				value = name switch
 					{
-					"cp.scene:getCurrentTargets" => Array.Empty<object> (),
+					"cp.scene:getCurrentTargets" => StringSceneTarget ? new { Id = "target-a", LocationId = 101 } : (object)Array.Empty<object> (),
 					"cp.programming:getProgrammableEntitiesWithEvents" => new[] { Entity },
 					"cp.programming:getProgrammableEvents" => new[] { new { Entity, Events = new[] { new { Id = "on" } } } },
 					"cp.programming:getMode" => new { Type = Dependency == "Programming" || IncomingDeviceReference ? "Sequence" : "None" },

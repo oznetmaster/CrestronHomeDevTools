@@ -9,7 +9,11 @@ using System.Text.RegularExpressions;
 
 namespace CrestronHomeDevTools;
 
-public sealed record RoomRemovalDependency (string Kind, string Resource, int? Id, string? Name);
+public sealed record RoomRemovalDependency (string Kind, string Resource, int? Id, string? Name)
+	{
+	/// <summary>Original identifier for records whose identity is a string (for example a media zone).</summary>
+	public string? ReferenceId { get; init; }
+	}
 
 public sealed record RoomRemovalPreview (int RoomId, string ExpectedName, ProcessorLocation? Room,
 	bool Complete, IReadOnlyList<string> Blockers, IReadOnlyList<RoomRemovalDependency> Dependencies, string? CascadeConfirmation)
@@ -203,7 +207,7 @@ public sealed partial class ConfigurationClient
 					if (entry.Value.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array)) throw new InvalidDataException ("A dependency collection is incomplete.");
 					foreach (var item in ReferenceItems (entry.Value, entry.Resource == "v2/Groups").Where (ReferencesTarget))
 						{
-						dependencies.Add (new (kind, entry.Resource, OptionalId (item), OptionalName (item)));
+						dependencies.Add (new (kind, entry.Resource, OptionalId (item), OptionalName (item)) { ReferenceId = OptionalStringId (item) });
 						referenceFingerprints.Add (JsonSerializer.Serialize (new { entry.Resource, entry.Command, entry.Parameters, Value = item }));
 						}
 					}
@@ -239,7 +243,7 @@ public sealed partial class ConfigurationClient
 			? Convert.ToHexString (SHA256.HashData (Encoding.UTF8.GetBytes (JsonSerializer.Serialize (new
 				{
 				Target = target, Room = room, Locations = LocationStructure (locations), Devices = DeviceStructure (devices),
-				References = references.OrderBy (reference => reference.Kind, StringComparer.Ordinal).ThenBy (reference => reference.Resource, StringComparer.Ordinal).ThenBy (reference => reference.Id).ThenBy (reference => reference.Name, StringComparer.Ordinal),
+					References = references.OrderBy (reference => reference.Kind, StringComparer.Ordinal).ThenBy (reference => reference.Resource, StringComparer.Ordinal).ThenBy (reference => reference.Id).ThenBy (reference => reference.ReferenceId, StringComparer.Ordinal).ThenBy (reference => reference.Name, StringComparer.Ordinal),
 				Data = referenceFingerprints.Order (StringComparer.Ordinal)
 				})))) : null;
 		return new (new (roomId, expectedName, room, complete, blockers.AsReadOnly (), references, confirmation), locations, devices);
@@ -249,7 +253,7 @@ public sealed partial class ConfigurationClient
 			var parameters = entry.Parameters.GetValueOrDefault ();
 			JsonElement entity = default;
 			if (parameters.ValueKind == JsonValueKind.Object && !parameters.TryGetProperty ("programmableEntity", out entity)) parameters.TryGetProperty ("sourceEntity", out entity);
-			dependencies.Add (new ("Programming", entry.Command!, OptionalId (entity), OptionalName (entity)));
+			dependencies.Add (new ("Programming", entry.Command!, OptionalId (entity), OptionalName (entity)) { ReferenceId = OptionalStringId (entity) });
 			referenceFingerprints.Add (JsonSerializer.Serialize (new { entry.Command, entry.Parameters, entry.Value }));
 			}
 		}
@@ -300,7 +304,8 @@ public sealed partial class ConfigurationClient
 	private static bool HasMultiProcessorCapability (JsonElement device) =>
 		new[] { "PropertyValues", "Properties", "Commands" }.Any (field => device.TryGetProperty (field, out var value) &&
 			value.GetRawText ().Contains ("cp.multiProcessor:", StringComparison.Ordinal));
-	private static int? OptionalId (JsonElement value) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty ("Id", out var id) && id.TryGetInt32 (out var parsed) ? parsed : null;
+	private static int? OptionalId (JsonElement value) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty ("Id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32 (out var parsed) ? parsed : null;
+	private static string? OptionalStringId (JsonElement value) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty ("Id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString () : null;
 	private static string? OptionalName (JsonElement value) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty ("Name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString () : null;
 	private static void RequireCollections (JsonElement root, JsonValueKind kind, params string[] fields)
 		{
@@ -312,7 +317,7 @@ public sealed partial class ConfigurationClient
 		if (value.ValueKind == JsonValueKind.Array) return value.EnumerateArray ();
 		if (dictionaryGroups && value.ValueKind == JsonValueKind.Object)
 			return value.EnumerateObject ().SelectMany (property => property.Value.ValueKind == JsonValueKind.Object ? property.Value.EnumerateObject ().Select (group => group.Value).ToArray () : [property.Value]);
-		if (value.ValueKind == JsonValueKind.Object && OptionalId (value) == null)
+		if (value.ValueKind == JsonValueKind.Object && OptionalId (value) == null && OptionalStringId (value) == null)
 			return value.EnumerateObject ().SelectMany (property => property.Value.ValueKind == JsonValueKind.Array ? property.Value.EnumerateArray ().ToArray () : [property.Value]);
 		return [value];
 		}
