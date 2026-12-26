@@ -18,7 +18,9 @@ features without connecting. The new report describes the processor instead.
 Custom `IConfigurationConnection` implementations remain compatible; they may
 optionally implement `IProcessorIdentitySource`. Without that interface the
 report retains advertised device capabilities but leaves processor identity and
-automatic port formatting unknown.
+automatic port formatting unknown. The same fallback applies when the optional
+identification resource responds with HTTP 404, 405 or 501. Authentication,
+permission, unexpected response and other server failures surface as errors.
 
 These are observations, not a promise of successful command execution. A missing
 property is unconfirmed, not necessarily unsupported. A missing or malformed
@@ -32,6 +34,24 @@ test of SDK 30 binary compatibility. A shade probe built with SDK 30 and declari
 minimum SDK 29 imported and loaded, but never completed configuration. Both were
 packaged with ManifestUtil 30.0.9. Native video/shade functionality therefore
 remains unqualified; importing a package alone is insufficient evidence.
+
+## Configure Pro Early Access remote transport
+
+Configure Pro Early Access 4.13.188 uses Crestron account sign-in and a relay
+transport carrying configuration requests and the event channel. Local
+connections use direct processor authentication. The remote systems list in
+that build compares the reported Home version to 4.13. DevTools reports this
+version check as `SecureRemoteAccessFirmware` with `BelowMinimum`,
+`MeetsMinimum` or `Unknown`. It uses Home's program version. Cloud entitlement,
+claim state and relay availability depend on the selected system and signed-in
+session and must be established separately.
+
+DevTools currently uses direct processor authentication. A remote integration
+requires a supported Crestron sign-in and relay contract for third-party
+clients. The existing `IConfigurationConnection` is the DevTools boundary for
+an authenticated transport. An adapter needs to qualify reads, writes,
+operation events, token renewal, disconnection and target identity separately.
+SSH/SFTP and native discovery use separate paths and require their own tests.
 
 ## Preparing a port connection
 

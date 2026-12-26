@@ -64,6 +64,71 @@ public sealed class ProcessorCapabilitiesTests
         Assert.That (report.Devices.Count, Is.EqualTo (1));
         }
 
+    [TestCase (HttpStatusCode.NotFound)]
+    [TestCase (HttpStatusCode.MethodNotAllowed)]
+    [TestCase (HttpStatusCode.NotImplemented)]
+    public async Task UnsupportedIdentityResourceLeavesCapabilityDiscoveryAvailable (HttpStatusCode identityStatus)
+        {
+        var handler = new Handler ("{}", identityStatus, """{"Result":{"52":{"Id":52,"Commands":["test:advertisedCommand"]}}}""");
+        await using var connection = new ProcessorConnection (new HttpClient (handler) { BaseAddress = new ("https://processor.example/cws/api/") });
+        var report = await new ConfigurationClient (connection).GetCapabilitiesAsync ();
+
+        Assert.That (report.Identity, Is.Null);
+        Assert.That (report.PortConnectionFormat, Is.EqualTo (IoPortConnectionFormat.Unknown));
+        Assert.That (report.SecureRemoteAccessFirmware, Is.EqualTo (SecureRemoteAccessFirmwareStatus.Unknown));
+        Assert.That (report.Devices.Single ().Commands, Is.EqualTo (new[] { "test:advertisedCommand" }));
+        Assert.That (handler.Requests, Is.EqualTo (new[]
+            {
+            "GET https://processor.example/cws/api/v2",
+            "GET https://processor.example/cws/api/v2/Devices"
+            }));
+        }
+
+    [TestCase (HttpStatusCode.Unauthorized)]
+    [TestCase (HttpStatusCode.Forbidden)]
+    [TestCase (HttpStatusCode.InternalServerError)]
+    [TestCase (HttpStatusCode.OK)]
+    public async Task IdentityErrorsSurfaceBeforeReadingInventory (HttpStatusCode identityStatus)
+        {
+        var handler = new Handler ("{}", identityStatus);
+        await using var connection = new ProcessorConnection (new HttpClient (handler) { BaseAddress = new ("https://processor.example/cws/api/") });
+
+        await Assert.ThrowsAsync<ProcessorApiException> (() => new ConfigurationClient (connection).GetCapabilitiesAsync ());
+        Assert.That (handler.Requests, Is.EqualTo (new[] { "GET https://processor.example/cws/api/v2" }));
+        }
+
+    [TestCase ("4.012.0194", IoPortConnectionFormat.Legacy)]
+    [TestCase ("4.013.0176", IoPortConnectionFormat.Typed)]
+    [TestCase ("4.014.0001", IoPortConnectionFormat.Unknown)]
+    public async Task CommandsComeFromEachSessionRatherThanTheProgramVersion (string version, IoPortConnectionFormat portFormat)
+        {
+        var connection = new IdentityConnection (version, new DeviceInfo { Id = 52, Commands = ["test:capabilityA"] });
+        var client = new ConfigurationClient (connection);
+
+        var first = await client.GetCapabilitiesAsync ();
+        connection.Devices = [new DeviceInfo { Id = 52, Commands = ["test:capabilityB"] }];
+        var second = await client.GetCapabilitiesAsync ();
+
+        Assert.That (first.PortConnectionFormat, Is.EqualTo (portFormat));
+        Assert.That (second.PortConnectionFormat, Is.EqualTo (portFormat));
+        Assert.That (first.Devices.Single ().Commands, Is.EqualTo (new[] { "test:capabilityA" }));
+        Assert.That (second.Devices.Single ().Commands, Is.EqualTo (new[] { "test:capabilityB" }));
+        }
+
+    [TestCase ("4.012.0194", SecureRemoteAccessFirmwareStatus.BelowMinimum)]
+    [TestCase ("4.013.0000", SecureRemoteAccessFirmwareStatus.MeetsMinimum)]
+    [TestCase ("4.013.0176", SecureRemoteAccessFirmwareStatus.MeetsMinimum)]
+    [TestCase ("not reported", SecureRemoteAccessFirmwareStatus.Unknown)]
+    [TestCase (null, SecureRemoteAccessFirmwareStatus.Unknown)]
+    public async Task RemoteAccessFirmwareCheckUsesHomeProgramVersion (string? version, SecureRemoteAccessFirmwareStatus expected)
+        {
+        var client = new ConfigurationClient (new IdentityConnection (version, new DeviceInfo { Id = 52 }));
+
+        var report = await client.GetCapabilitiesAsync ();
+
+        Assert.That (report.SecureRemoteAccessFirmware, Is.EqualTo (expected));
+        }
+
     [TestCase ("[]", 0)]
     [TestCase ("null", -1)]
     [TestCase ("{}", -1)]
@@ -76,13 +141,15 @@ public sealed class ProcessorCapabilitiesTests
         Assert.That (ports?.Count ?? -1, Is.EqualTo (count));
         }
 
-    private sealed class Handler (string response) : HttpMessageHandler
+    private sealed class Handler (string response, HttpStatusCode identityStatus = HttpStatusCode.OK, string? inventory = null) : HttpMessageHandler
         {
         public List<string> Requests { get; } = [];
         protected override Task<HttpResponseMessage> SendAsync (HttpRequestMessage request, CancellationToken token)
             {
             Requests.Add (request.Method + " " + request.RequestUri);
-            return Task.FromResult (new HttpResponseMessage (HttpStatusCode.OK) { Content = new StringContent (response) });
+            if (inventory != null && request.RequestUri!.AbsolutePath.EndsWith ("/v2/Devices", StringComparison.Ordinal))
+                return Task.FromResult (new HttpResponseMessage (HttpStatusCode.OK) { Content = new StringContent (inventory) });
+            return Task.FromResult (new HttpResponseMessage (identityStatus) { Content = new StringContent (response) });
             }
         }
 

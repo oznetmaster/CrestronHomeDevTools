@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Neil Colvin.
 // Licensed under the MIT License. See LICENSE in the repository root.
 
+using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CrestronHomeDevTools;
 
@@ -28,16 +30,36 @@ public sealed record IoPortDescriptor (string Type, uint PortNumber, string? Nam
 public sealed record DeviceCapabilities (int DeviceId, IReadOnlyList<string> Commands,
     IReadOnlyList<string> Properties, IReadOnlyList<IoPortDescriptor>? IoPorts);
 
+/// <summary>Comparison with the Home version floor used by Configure Pro 4.13.188.</summary>
+[JsonConverter (typeof (JsonStringEnumConverter<SecureRemoteAccessFirmwareStatus>))]
+public enum SecureRemoteAccessFirmwareStatus { Unknown, BelowMinimum, MeetsMinimum }
+
 /// <summary>A fresh read-only observation, not proof that an advertised command will succeed.</summary>
 public sealed record ProcessorCapabilityReport (ProcessorIdentity? Identity, string? ReleaseLevel,
-    IoPortConnectionFormat PortConnectionFormat, IReadOnlyList<DeviceCapabilities> Devices);
+    IoPortConnectionFormat PortConnectionFormat, IReadOnlyList<DeviceCapabilities> Devices)
+    {
+    private static readonly Version MinimumSecureRemoteAccessVersion = new (4, 13);
+
+    /// <summary>Whether the reported Home version meets the known Configure Pro version floor.</summary>
+    /// <remarks>Cloud entitlement, claim state and availability require an authenticated cloud session.</remarks>
+    public SecureRemoteAccessFirmwareStatus SecureRemoteAccessFirmware
+        {
+        get
+            {
+            if (!Version.TryParse (Identity?.ProgramVersion, out var version))
+                return SecureRemoteAccessFirmwareStatus.Unknown;
+            return version >= MinimumSecureRemoteAccessVersion
+                ? SecureRemoteAccessFirmwareStatus.MeetsMinimum : SecureRemoteAccessFirmwareStatus.BelowMinimum;
+            }
+        }
+    }
 
 internal static class ProcessorCapabilities
     {
     internal static async Task<ProcessorCapabilityReport> ReadAsync (ConfigurationClient client,
         IProcessorIdentitySource? identitySource, CancellationToken token)
         {
-        var identity = identitySource == null ? null : await identitySource.ReadProcessorIdentityAsync (token).ConfigureAwait (false);
+        var identity = await ReadIdentityAsync (identitySource, token).ConfigureAwait (false);
         var devices = await client.GetDevicesAsync (token).ConfigureAwait (false);
         string? releaseLevel = null;
         var levels = devices.Select (d => Text (d, "cp.processorSoftwareUpdate:properties", "ReleaseLevel"))
@@ -67,4 +89,19 @@ internal static class ProcessorCapabilities
     private static string? Text (DeviceInfo device, string key, string field)
         => device.PropertyValues.TryGetValue (key, out var property) && property.ValueKind == JsonValueKind.Object
             && property.TryGetProperty (field, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString () : null;
+
+    private static async Task<ProcessorIdentity?> ReadIdentityAsync (IProcessorIdentitySource? source, CancellationToken token)
+        {
+        if (source == null)
+            return null;
+        try
+            {
+            return await source.ReadProcessorIdentityAsync (token).ConfigureAwait (false);
+            }
+        catch (ProcessorApiException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
+            {
+            // An unavailable identity resource does not invalidate the authenticated inventory.
+            return null;
+            }
+        }
     }
